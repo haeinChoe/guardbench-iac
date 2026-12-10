@@ -16,9 +16,16 @@ locals {
   github_oidc_provider_arn = var.github_oidc_provider_arn != null ? var.github_oidc_provider_arn : aws_iam_openid_connect_provider.github_actions[0].arn
 }
 
-data "aws_iam_policy_document" "frontend_github_actions_assume_role" {
+locals {
+  frontend_deploy_repository_parts = split("/", var.frontend_deploy_github_repository)
+  # The repository issues immutable subjects: owner and repository names carry
+  # their numeric IDs.
+  frontend_deploy_oidc_subject = "repo:${local.frontend_deploy_repository_parts[0]}@${var.frontend_deploy_github_owner_id}/${local.frontend_deploy_repository_parts[1]}@${var.frontend_deploy_github_repository_id}:environment:dev"
+}
+
+data "aws_iam_policy_document" "frontend_deploy_assume_role" {
   statement {
-    sid     = "GitHubActionsMainBranch"
+    sid     = "GitHubActionsFrontendDeploy"
     effect  = "Allow"
     actions = ["sts:AssumeRoleWithWebIdentity"]
 
@@ -33,29 +40,42 @@ data "aws_iam_policy_document" "frontend_github_actions_assume_role" {
       values   = ["sts.amazonaws.com"]
     }
 
+    # Environment subjects do not contain a branch. The job_workflow_ref
+    # condition below restricts which branches of the workflow may deploy.
     condition {
       test     = "StringEquals"
       variable = "token.actions.githubusercontent.com:sub"
-      # GuardBench customizes GitHub OIDC subjects with immutable organization
-      # and repository IDs. Keep the main ref suffix to restrict deployments.
+      values   = [local.frontend_deploy_oidc_subject]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "token.actions.githubusercontent.com:repository_id"
+      values   = [var.frontend_deploy_github_repository_id]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "token.actions.githubusercontent.com:job_workflow_ref"
       values = [
-        "repo:GuardBench@316853045/guardbench-frontend@1346059955:ref:refs/heads/main",
+        for ref in var.frontend_deploy_allowed_refs :
+        "${var.frontend_deploy_github_repository}/${var.frontend_deploy_workflow_path}@${ref}"
       ]
     }
   }
 }
 
-# Inline permission policy lives in terraform/dev so the S3 bucket and
-# CloudFront distribution ARNs stay inside the dev root.
-resource "aws_iam_role" "frontend_github_actions_deploy" {
-  name               = "${var.project}-${var.environment}-frontend-github-deploy"
-  description        = "Deploy GuardBench dev frontend from GitHub Actions main branch"
-  assume_role_policy = data.aws_iam_policy_document.frontend_github_actions_assume_role.json
+# Inline permission policy lives in terraform/dev so the S3 bucket, CloudFront
+# distribution, and SSM parameter ARNs stay inside the dev root.
+resource "aws_iam_role" "frontend_deploy" {
+  name               = "${var.project}-${var.environment}-frontend-deploy"
+  description        = "Deploy GuardBench frontend from the guardbench-iac workflow via GitHub OIDC"
+  assume_role_policy = data.aws_iam_policy_document.frontend_deploy_assume_role.json
 
   max_session_duration = 3600
 
   tags = {
-    Name = "${var.project}-${var.environment}-frontend-github-deploy"
+    Name = "${var.project}-${var.environment}-frontend-deploy"
   }
 }
 
