@@ -65,7 +65,7 @@ terraform apply tfplan
   - `aud` = `sts.amazonaws.com`
   - `sub` = `repo:haeinChoe@280029171/guardbench-iac@1387017401:environment:dev` (`frontend_deploy_github_repository`, `frontend_deploy_github_owner_id`, `frontend_deploy_github_repository_id`로 구성)
   - `repository_id` = `frontend_deploy_github_repository_id` (기본 `1387017401`)
-  - `job_workflow_ref` = `haeinChoe/guardbench-iac/<frontend_deploy_workflow_path>@<ref>` (기본 `.github/workflows/deploy-frontend.yml`, ref는 `frontend_deploy_allowed_refs`의 `refs/heads/main`·`refs/heads/dev`)
+  - `job_workflow_ref` = `haeinChoe/guardbench-iac/<frontend_deploy_workflow_path>@<ref>` (기본 `.github/workflows/deploy-frontend.yml`, ref는 `frontend_deploy_allowed_refs`, 기본 `refs/heads/dev` 하나)
 
 ### `dev`
 
@@ -80,6 +80,7 @@ terraform apply tfplan
   - 배포 대상 값은 SSM Parameter(String) `/<project>/<environment>/frontend/serving-bucket`, `.../artifact-bucket`, `.../distribution-id`, `.../url`에 기록합니다.
   - 배포 Role 권한은 두 버킷의 목록 조회와 객체 읽기·쓰기·삭제, Frontend distribution의 invalidation 생성·조회, `/<project>/<environment>/frontend/*` Parameter 읽기로 제한합니다.
   - apply 후 이 저장소의 GitHub Environment `dev`에 변수 `AWS_REGION`과 `FRONTEND_DEPLOY_ROLE_ARN`(`shared`의 `frontend_deploy_role_arn` output)을 설정합니다.
+  - GitHub 저장소 설정에서 Environment `dev`의 deployment branch를 `dev`로 제한해야 합니다. 배포 workflow는 `workflow_dispatch`를 `ref: dev`로 호출해 실행합니다.
 
 ### `performance-base`
 

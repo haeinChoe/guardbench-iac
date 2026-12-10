@@ -79,9 +79,9 @@ variable "frontend_deploy_workflow_path" {
 }
 
 variable "frontend_deploy_allowed_refs" {
-  description = "Branch refs of the frontend deploy workflow allowed in the OIDC job_workflow_ref claim"
+  description = "Branch refs of the frontend deploy workflow allowed in the OIDC job_workflow_ref claim; the workflow is started with workflow_dispatch on the dev branch"
   type        = list(string)
-  default     = ["refs/heads/main", "refs/heads/dev"]
+  default     = ["refs/heads/dev"]
 
   validation {
     condition = length(var.frontend_deploy_allowed_refs) > 0 && alltrue([

@@ -107,7 +107,7 @@ Backend ECS task는 private subnet에서 실행됩니다.
 배포는 [ADR 0002](docs/decisions/0002-component-deploy-model.md)의 중앙 배포 모델을 따릅니다. Frontend 저장소는 코드, 검증, 배포 신호를 소유하고 AWS 권한을 갖지 않습니다. 이 저장소가 인프라 자원, 배포 상태, 실행 설정, 배포 권한을 소유합니다.
 
 ```text
-Frontend 저장소: dev 병합 → repository_dispatch(sha)
+Frontend 저장소: dev 병합 → workflow_dispatch(ref: dev, sha)
    ▼
 이 저장소의 배포 workflow (GitHub Environment dev)
    │ OIDC
@@ -120,7 +120,7 @@ Frontend 배포 IAM Role (guardbench-dev-frontend-deploy)
    └─ CloudFront invalidation
 ```
 
-장기 AWS credential을 GitHub repository secret에 직접 저장하는 방식보다 OIDC 기반 임시 자격 증명을 사용합니다. 배포 role의 신뢰 조건과 권한 범위는 [Terraform runbook](terraform/README.md)에 정리합니다.
+장기 AWS credential을 GitHub repository secret에 직접 저장하는 방식보다 OIDC 기반 임시 자격 증명을 사용합니다. 배포 role은 `dev` 브랜치의 배포 workflow만 신뢰하며, 이 저장소의 GitHub Environment `dev`는 deployment branch를 `dev`로 제한해야 합니다. 배포 role의 신뢰 조건과 권한 범위는 [Terraform runbook](terraform/README.md)에 정리합니다.
 
 ### 5. Terraform과 Application 배포 책임을 분리
 
