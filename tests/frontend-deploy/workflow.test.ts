@@ -3,6 +3,7 @@
 // performance workflow, so the conditions tested are the ones written in the file.
 
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, it } from "node:test";
@@ -16,7 +17,9 @@ const workflow = parse(text);
 const job = workflow.jobs.deploy;
 const steps: WorkflowStep[] = job.steps;
 
+const GUARD = "Require the dev branch";
 const SETUP = [
+  GUARD,
   "Check out this repository",
   "Set up Node.js",
   "Install script dependencies",
@@ -50,10 +53,24 @@ async function ran(...failing: string[]): Promise<string[]> {
 }
 
 describe("deploy-frontend workflow", () => {
-  it("is triggered by the Frontend dispatch and by hand with a sha", () => {
-    assert.deepEqual(workflow.on.repository_dispatch, { types: ["frontend-dev-merged"] });
+  it("is triggered only by workflow_dispatch with a sha", () => {
+    assert.deepEqual(Object.keys(workflow.on), ["workflow_dispatch"]);
+    assert.deepEqual(Object.keys(workflow.on.workflow_dispatch.inputs), ["sha"]);
     assert.equal(workflow.on.workflow_dispatch.inputs.sha.required, true);
-    assert.deepEqual(Object.keys(workflow.on), ["repository_dispatch", "workflow_dispatch"]);
+    assert.equal(job.env.FRONTEND_SHA, "${{ inputs.sha }}");
+  });
+
+  it("refuses every ref but dev before any other step", () => {
+    const guard = steps[0];
+    assert.equal(guard.name, GUARD);
+    assert.equal(guard.if, undefined);
+    assert.equal(guard["continue-on-error"], undefined);
+    const exitCode = (ref: string) =>
+      spawnSync("bash", ["-eo", "pipefail", "-c", guard.run ?? ""], { env: { ...process.env, GITHUB_REF: ref } }).status;
+    assert.equal(exitCode("refs/heads/dev"), 0);
+    for (const ref of ["refs/heads/main", "refs/heads/agent/25-frontend-deploy-workflow", "refs/tags/dev"]) {
+      assert.equal(exitCode(ref), 1, ref);
+    }
   });
 
   it("runs one deploy at a time in the dev environment", () => {
@@ -69,7 +86,7 @@ describe("deploy-frontend workflow", () => {
     assert.doesNotMatch(text, /arn:aws|s3:\/\/|distribution-id [A-Z0-9]|\.cloudfront\.net|ap-northeast-2/);
   });
 
-  it("never expands an input or the dispatch payload inside a script", () => {
+  it("never expands an input inside a script", () => {
     for (const step of steps) {
       assert.doesNotMatch(step.run ?? "", /\$\{\{/, step.name);
     }
