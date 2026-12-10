@@ -1,13 +1,12 @@
 # 0002. 컴포넌트 단위 중앙 배포 모델과 Frontend 배포
 
-> Status: DRAFT
+> Status: APPROVED
 > Owner: Infrastructure
 > Last reviewed: 2026-12-10
 > Canonical source: GitHub
 > Origin: GitHub Issue #22
-> AI assistance: 이 문서의 초안은 LLM의 도움으로 작성되었으며 사람의 검토가 필요합니다.
 
-- ADR Status: PROPOSED
+- ADR Status: ACCEPTED
 - Decision date: 2026-12-10
 - Related Issue: #22; Frontend 저장소 haeinChoe/guardbench-frontend (ADR 0002, `docs/operations/frontend-deployment.md` 갱신 대상)
 
