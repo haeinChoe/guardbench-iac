@@ -17,7 +17,7 @@ shared (상시)
  └─ GitHub Actions OIDC Provider 및 공통 배포 Role
 
 dev (상시, shared 참조)
- ├─ CloudFront + S3 Frontend
+ ├─ CloudFront + S3 Frontend, Frontend 빌드 보관 버킷, 배포 대상 SSM Parameter
  ├─ Public ALB → Dev API ECS Service (WORKER_ENABLED=false)
  ├─ Dev Worker ECS Service (WORKER_ENABLED=true) + Auto Scaling
  ├─ Dev RDS, Dev SQS/DLQ, SSM DB Access Host
@@ -102,21 +102,25 @@ Backend ECS task는 private subnet에서 실행됩니다.
 
 ### 4. Frontend는 S3 + CloudFront
 
-정적 Frontend는 S3에 저장하고 CloudFront를 통해 제공합니다.
+정적 Frontend는 S3 제공 버킷에 두고 CloudFront(OAC)를 통해 제공합니다.
 
-Frontend GitHub Actions는 OIDC로 AWS role을 사용해 배포합니다.
+배포는 [ADR 0002](docs/decisions/0002-component-deploy-model.md)의 중앙 배포 모델을 따릅니다. Frontend 저장소는 코드, 검증, 배포 신호를 소유하고 AWS 권한을 갖지 않습니다. 이 저장소가 인프라 자원, 배포 상태, 실행 설정, 배포 권한을 소유합니다.
 
 ```text
-GitHub Actions
+Frontend 저장소: dev 병합 → repository_dispatch(sha)
+   ▼
+이 저장소의 배포 workflow (GitHub Environment dev)
    │ OIDC
    ▼
-AWS IAM Role
+Frontend 배포 IAM Role (guardbench-dev-frontend-deploy)
    │
-   ├─ S3 sync
+   ├─ SSM Parameter에서 배포 대상 읽기
+   ├─ 보관 버킷: sha별 빌드 저장과 재사용
+   ├─ 제공 버킷: 해시 자산 업로드 후 진입 파일 교체
    └─ CloudFront invalidation
 ```
 
-장기 AWS credential을 GitHub repository secret에 직접 저장하는 방식보다 OIDC 기반 임시 자격 증명을 사용합니다.
+장기 AWS credential을 GitHub repository secret에 직접 저장하는 방식보다 OIDC 기반 임시 자격 증명을 사용합니다. 배포 role의 신뢰 조건과 권한 범위는 [Terraform runbook](terraform/README.md)에 정리합니다.
 
 ### 5. Terraform과 Application 배포 책임을 분리
 
@@ -138,7 +142,7 @@ performance-experiment:
 단일 state 충돌과 환경 간 영향 범위를 줄이기 위해 Terraform 구성을 수명주기와 소유권에 따라 4개 root로 분리합니다.
 
 - **`terraform/shared`**: 네트워크, VPC Endpoint, ECR, ECS Cluster, 공통 ALB Access Logs, GitHub OIDC Provider 및 공통 IAM
-- **`terraform/dev`**: Dev API/Worker ECS, Auto Scaling, Dev RDS, Dev SQS/DLQ, Public ALB, CloudFront+S3, SSM DB Access Host, Dev SageMaker, Dev 관측성
+- **`terraform/dev`**: Dev API/Worker ECS, Auto Scaling, Dev RDS, Dev SQS/DLQ, Public ALB, CloudFront+S3, Frontend 빌드 보관 버킷과 배포 대상 SSM Parameter, SSM DB Access Host, Dev SageMaker, Dev 관측성
 - **`terraform/performance-base`**: Performance RDS, Performance SQS/DLQ, Performance Internal ALB, CodeBuild Runner 프로젝트, 성능 결과 S3, 실험 전용 GitHub OIDC Role과 실험 role용 permissions boundary (진입점 job은 `performance-experiment` GitHub environment를 사용해야 하며, 해당 environment의 deployment branch를 `dev`로 제한. 토큰은 진입점 workflow 파일의 `refs/heads/dev` 기준 `job_workflow_ref`와 `repository_id`도 만족해야 함)
 - **`terraform/performance-experiment`**: Performance API/Worker ECS Service·Task Definition, Performance 전용 SageMaker Endpoint, Synthetic Demo AI ECS Service
 
@@ -151,7 +155,7 @@ performance-experiment:
 | Root | 주요 리소스 |
 | --- | --- |
 | `terraform/shared` | VPC, Public/Private Subnet, NAT Gateway, VPC Endpoints, ECR (`app`, `demo_ai`), ECS Cluster, ALB Access Logs S3, GitHub OIDC Provider |
-| `terraform/dev` | Public ALB, CloudFront, Frontend S3, Dev ECS Services/Task Definitions, Application Auto Scaling, Dev RDS, SSM Access Host, Dev SQS/DLQ, SageMaker Endpoint, CloudWatch/SNS |
+| `terraform/dev` | Public ALB, CloudFront, Frontend 제공·보관 S3, Frontend 배포 SSM Parameter, Dev ECS Services/Task Definitions, Application Auto Scaling, Dev RDS, SSM Access Host, Dev SQS/DLQ, SageMaker Endpoint, CloudWatch/SNS |
 | `terraform/performance-base` | Performance RDS, Performance SQS/DLQ, Performance Internal ALB, CodeBuild Runner, Performance Results S3, 실험 전용 OIDC Role, 실험 role permissions boundary |
 | `terraform/performance-experiment` | Performance API/Worker ECS Services/Task Definitions, Performance SageMaker Endpoint, Demo AI ECS Service |
 
