@@ -80,9 +80,12 @@ gh api "repos/haeinChoe/guardbench-iac/deployments?environment=dev&task=deploy:f
 
 | 키 | 값 |
 | --- | --- |
-| `dataMode` | `api` 또는 `demo` |
-| `apiBaseUrl` | API 기준 경로 |
+| `dataMode` | 기본 모드. `api` 또는 `demo` |
+| `allowedModes` | 사용자가 브라우저에서 고를 수 있는 모드 목록. `api`·`demo`로 이루어진 비어 있지 않은 배열이며, 중복이 없고 `dataMode`를 포함합니다 |
+| `apiBaseUrl` | API 기준 경로. `allowedModes`에 `api`가 있으면 비어 있으면 안 됩니다 |
 | `environment` | 환경 이름 |
+
+네 키가 모두 있어야 하고 다른 키는 둘 수 없습니다. 형식이 틀리면 업로드 전에 배포가 실패합니다. dev는 `dataMode`가 `api`, `allowedModes`가 `["api", "demo"]`입니다.
 
 ## 검증
 
