@@ -5,37 +5,52 @@ locals {
   backend_worker_ecs_service_arn            = "arn:${data.aws_partition.current.partition}:ecs:${var.aws_region}:${data.aws_caller_identity.current.account_id}:service/${data.terraform_remote_state.shared.outputs.ecs_cluster_name}/${aws_ecs_service.worker.name}"
 }
 
-data "aws_iam_policy_document" "frontend_github_actions_deploy" {
+data "aws_iam_policy_document" "frontend_deploy" {
   statement {
-    sid = "ReadFrontendBucket"
-    actions = [
-      "s3:GetBucketLocation",
-      "s3:ListBucket",
+    sid     = "ListFrontendBuckets"
+    actions = ["s3:ListBucket"]
+    resources = [
+      aws_s3_bucket.frontend.arn,
+      aws_s3_bucket.frontend_artifacts.arn,
     ]
-    resources = [aws_s3_bucket.frontend.arn]
   }
 
   statement {
-    sid = "SyncFrontendObjects"
+    sid = "ReadWriteFrontendObjects"
     actions = [
       "s3:DeleteObject",
       "s3:GetObject",
       "s3:PutObject",
     ]
-    resources = ["${aws_s3_bucket.frontend.arn}/*"]
+    resources = [
+      "${aws_s3_bucket.frontend.arn}/*",
+      "${aws_s3_bucket.frontend_artifacts.arn}/*",
+    ]
   }
 
   statement {
-    sid       = "InvalidateFrontendDistribution"
-    actions   = ["cloudfront:CreateInvalidation"]
+    sid = "InvalidateFrontendDistribution"
+    actions = [
+      "cloudfront:CreateInvalidation",
+      "cloudfront:GetInvalidation",
+    ]
     resources = [aws_cloudfront_distribution.frontend.arn]
+  }
+
+  statement {
+    sid = "ReadFrontendDeployParameters"
+    actions = [
+      "ssm:GetParameter",
+      "ssm:GetParameters",
+    ]
+    resources = ["arn:${data.aws_partition.current.partition}:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter${local.frontend_parameter_prefix}/*"]
   }
 }
 
-resource "aws_iam_role_policy" "frontend_github_actions_deploy" {
+resource "aws_iam_role_policy" "frontend_deploy" {
   name   = "${var.project}-${var.environment}-frontend-deploy"
-  role   = data.terraform_remote_state.shared.outputs.frontend_github_actions_role_name
-  policy = data.aws_iam_policy_document.frontend_github_actions_deploy.json
+  role   = data.terraform_remote_state.shared.outputs.frontend_deploy_role_name
+  policy = data.aws_iam_policy_document.frontend_deploy.json
 }
 
 data "aws_iam_policy_document" "backend_github_actions_deploy" {
