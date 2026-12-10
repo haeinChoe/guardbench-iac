@@ -10,7 +10,7 @@
 ## 실행 전 준비
 
 1. `terraform/shared`와 `terraform/dev`를 apply합니다. apply가 배포 role, 두 버킷, SSM Parameter를 만듭니다.
-2. 이 저장소에 GitHub environment `dev`를 만들고 다음 변수를 설정합니다.
+2. 이 저장소에 GitHub environment `dev`를 만들어 deployment branch를 `dev`로 제한하고, 다음 변수를 설정합니다.
 
 | 종류 | 이름 | 값 |
 | --- | --- | --- |
@@ -28,17 +28,21 @@
 
 ## 실행
 
-| 방법 | 트리거 | sha |
-| --- | --- | --- |
-| 자동 | Frontend가 `dev` 병합 후 보내는 `repository_dispatch` (`frontend-dev-merged`) | `client_payload.sha` |
-| 수동 | `workflow_dispatch` | 입력 `sha` |
+트리거는 `workflow_dispatch` 하나이고 입력은 `sha`입니다. 이 저장소의 `dev` 브랜치에서만 실행하며, 다른 ref로 실행하면 첫 단계에서 실패합니다.
 
-GitHub은 workflow 파일이 기본 브랜치(`main`)에 있을 때만 두 트리거를 받습니다.
+자동 배포는 Frontend가 `dev` 병합 후 다음 API를 호출해 시작합니다.
 
-수동 실행은 Actions 화면의 `Deploy Frontend` → `Run workflow`에서 하거나 다음 명령으로 합니다.
+```text
+POST /repos/haeinChoe/guardbench-iac/actions/workflows/deploy-frontend.yml/dispatches
+{"ref": "dev", "inputs": {"sha": "<Frontend commit SHA 40자>"}}
+```
+
+호출에는 Frontend 저장소의 secret `IAC_DISPATCH_TOKEN`을 씁니다. `haeinChoe/guardbench-iac`의 Actions: write 권한만 가진 fine-grained PAT입니다.
+
+수동 실행은 Actions 화면의 `Deploy Frontend` → `Run workflow`에서 브랜치 `dev`를 고르거나 다음 명령으로 합니다.
 
 ```bash
-gh workflow run deploy-frontend.yml -R haeinChoe/guardbench-iac --ref main -f sha=<Frontend commit SHA 40자>
+gh workflow run deploy-frontend.yml -R haeinChoe/guardbench-iac --ref dev -f sha=<Frontend commit SHA 40자>
 ```
 
 `sha`는 `haeinChoe/guardbench-frontend`의 `dev` 이력에 있는 commit이어야 합니다. 같은 환경의 배포는 한 번에 하나만 실행하고, 대기 중인 실행은 더 새로운 실행으로 대체됩니다.
