@@ -6,6 +6,7 @@ import type { TestContext } from "node:test";
 
 import { IMMUTABLE, NO_CACHE } from "../../scripts/frontend-deploy/common.ts";
 import type { Deps } from "../../scripts/frontend-deploy/common.ts";
+import type { FrontendConfig } from "../../scripts/frontend-deploy/config.ts";
 import { publish } from "../../scripts/frontend-deploy/publish.ts";
 import type { PublishState } from "../../scripts/frontend-deploy/publish.ts";
 import { main as restoreMain, restore } from "../../scripts/frontend-deploy/restore.ts";
@@ -22,7 +23,7 @@ import {
 } from "./fakes.ts";
 
 const ENTRY_PATHS = ["/index.html", "/config.json", "/version.json"];
-const DEMO = { dataMode: "demo", apiBaseUrl: "", environment: "dev" } as const;
+const DEMO: FrontendConfig = { dataMode: "demo", allowedModes: ["demo"], apiBaseUrl: "", environment: "dev" };
 
 /** SHA_A is live with the demo config, SHA_B is stored and about to be published. */
 async function deployed(t: TestContext) {

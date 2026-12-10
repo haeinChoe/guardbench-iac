@@ -17,7 +17,12 @@ export const SHA_A = "a".repeat(40);
 export const SHA_B = "b".repeat(40);
 export const SHA_C = "c".repeat(40);
 export const NOW = new Date("2026-01-02T03:04:05Z");
-export const CONFIG: FrontendConfig = { dataMode: "api", apiBaseUrl: "/api/v1", environment: "dev" };
+export const CONFIG: FrontendConfig = {
+  dataMode: "api",
+  allowedModes: ["api", "demo"],
+  apiBaseUrl: "/api/v1",
+  environment: "dev",
+};
 
 export const TARGETS: Targets = {
   servingBucket: "serving",

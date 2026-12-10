@@ -84,12 +84,17 @@ describe("smoke", () => {
     });
   }
 
-  it("3: fails when the served config differs", async (t) => {
-    const { s3, expected } = await published(t);
-    const config = { ...CONFIG, apiBaseUrl: "/api/v2" };
-    const result = await smoke(TARGETS.url, { ...expected, config }, { ...quick, fetcher: siteFetcher(s3) });
-    assert.deepEqual(failed(result), ["config"]);
-  });
+  for (const [name, change] of [
+    ["API base URL", { apiBaseUrl: "/api/v2" }],
+    ["allowed modes", { allowedModes: ["api"] }],
+  ] satisfies [string, Partial<typeof CONFIG>][]) {
+    it(`3: fails when the served ${name} differs`, async (t) => {
+      const { s3, expected } = await published(t);
+      const config = { ...CONFIG, ...change };
+      const result = await smoke(TARGETS.url, { ...expected, config }, { ...quick, fetcher: siteFetcher(s3) });
+      assert.deepEqual(failed(result), ["config"]);
+    });
+  }
 
   it("3: fails when the served config is malformed", async (t) => {
     const { s3, expected } = await published(t);
