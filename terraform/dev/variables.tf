@@ -173,6 +173,28 @@ variable "spa_index_document" {
   default     = "index.html"
 }
 
+variable "frontend_artifact_retention_days" {
+  description = "Days before stored frontend builds under frontend/ expire from the artifact bucket"
+  type        = number
+  default     = 90
+
+  validation {
+    condition     = var.frontend_artifact_retention_days >= 1 && var.frontend_artifact_retention_days == floor(var.frontend_artifact_retention_days)
+    error_message = "frontend_artifact_retention_days must be a positive whole number."
+  }
+}
+
+variable "frontend_noncurrent_version_retention_days" {
+  description = "Days before noncurrent object versions expire from the frontend serving bucket"
+  type        = number
+  default     = 7
+
+  validation {
+    condition     = var.frontend_noncurrent_version_retention_days >= 1 && var.frontend_noncurrent_version_retention_days == floor(var.frontend_noncurrent_version_retention_days)
+    error_message = "frontend_noncurrent_version_retention_days must be a positive whole number."
+  }
+}
+
 variable "sagemaker_classifier_system_prompt" {
   description = "Approved fixed system prompt for the SageMaker response behavior classifier; empty leaves the backend classifier safely unconfigured"
   type        = string

@@ -150,14 +150,14 @@ output "github_oidc_provider_arn" {
   value       = local.github_oidc_provider_arn
 }
 
-output "frontend_github_actions_role_arn" {
-  description = "Role ARN used by guardbench-frontend GitHub Actions via OIDC"
-  value       = aws_iam_role.frontend_github_actions_deploy.arn
+output "frontend_deploy_role_arn" {
+  description = "Role ARN used by the frontend deploy workflow via OIDC"
+  value       = aws_iam_role.frontend_deploy.arn
 }
 
-output "frontend_github_actions_role_name" {
-  description = "Role name used by guardbench-frontend GitHub Actions via OIDC"
-  value       = aws_iam_role.frontend_github_actions_deploy.name
+output "frontend_deploy_role_name" {
+  description = "Role name used by the frontend deploy workflow via OIDC"
+  value       = aws_iam_role.frontend_deploy.name
 }
 
 output "backend_github_actions_role_arn" {

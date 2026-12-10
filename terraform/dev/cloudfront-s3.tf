@@ -29,6 +29,28 @@ resource "aws_s3_bucket_versioning" "frontend" {
   }
 }
 
+# 이전 객체 버전은 짧게 보관하고, 끝나지 않은 multipart 업로드를 정리한다.
+resource "aws_s3_bucket_lifecycle_configuration" "frontend" {
+  bucket = aws_s3_bucket.frontend.id
+
+  rule {
+    id     = "expire-noncurrent-versions"
+    status = "Enabled"
+
+    filter {}
+
+    noncurrent_version_expiration {
+      noncurrent_days = var.frontend_noncurrent_version_retention_days
+    }
+
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 7
+    }
+  }
+
+  depends_on = [aws_s3_bucket_versioning.frontend]
+}
+
 # S3 버킷 정책 - CloudFront OAC에서만 접근 허용
 resource "aws_s3_bucket_policy" "frontend" {
   bucket = aws_s3_bucket.frontend.id
