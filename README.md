@@ -2,7 +2,7 @@
 
 > **Portfolio fork**  
 > 이 저장소는 팀 프로젝트 `GuardBench/guardbench-iac`를 개인 포트폴리오용으로 fork한 저장소입니다.  
-> 서비스의 설계·구현은 팀의 공동 결과물이며, 이 README는 현재 Terraform root 구성과 [ADR 0001](docs/decisions/0001-performance-experiment-platform.md)을 기준으로 GuardBench MVP의 AWS 인프라 구조와 경계를 설명합니다.
+> 서비스의 설계·구현은 팀의 공동 결과물이며, 이 README는 현재 Terraform root 구성과 [ADR 0001](docs/decisions/0001-performance-experiment-platform.md), [ADR 0002](docs/decisions/0002-component-deploy-model.md)를 기준으로 GuardBench MVP의 AWS 인프라 구조와 경계를 설명합니다.
 
 GuardBench IaC는 **Frontend, Backend API/Worker, 비동기 메시징, 데이터베이스, AI 평가 경로와 성능 실험 환경을 네 개의 독립 Terraform root로 선언한 AWS 인프라 저장소**입니다.
 
@@ -172,7 +172,8 @@ guardbench-iac/
 ├─ docs/
 │  ├─ performance-experiment.md
 │  └─ decisions/
-│     └─ 0001-performance-experiment-platform.md
+│     ├─ 0001-performance-experiment-platform.md
+│     └─ 0002-component-deploy-model.md
 ├─ scripts/
 │  └─ performance/                         # 진입점 단계별 TypeScript CLI (실행 전 확인, CodeBuild, 수집, 결합, 삭제 확인)
 ├─ tests/
@@ -192,7 +193,7 @@ guardbench-iac/
 
 상세 실행 절차, state 연결, import/apply 주의사항은 [Terraform runbook](terraform/README.md)을 기준으로 합니다.
 
-성능 실험 실행 방법은 [성능 실험 실행 안내](docs/performance-experiment.md)를 따릅니다. 아키텍처 결정은 [docs/decisions](docs/decisions/)에 기록합니다. 성능 실험 플랫폼 결정은 [ADR 0001](docs/decisions/0001-performance-experiment-platform.md)을 따릅니다.
+성능 실험 실행 방법은 [성능 실험 실행 안내](docs/performance-experiment.md)를 따릅니다. 아키텍처 결정은 [docs/decisions](docs/decisions/)에 기록합니다. 성능 실험 플랫폼 결정은 [ADR 0001](docs/decisions/0001-performance-experiment-platform.md), 컴포넌트 배포 모델과 Frontend 배포 결정은 [ADR 0002](docs/decisions/0002-component-deploy-model.md)를 따릅니다.
 
 ---
 
