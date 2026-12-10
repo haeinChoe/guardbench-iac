@@ -124,6 +124,7 @@ describe("Floci frontend deploy", { skip }, () => {
 
     const version = JSON.parse((await readText(s3, TARGETS.servingBucket, "version.json")) as string);
     assert.equal(version.sha, three);
+    assert.deepEqual(JSON.parse((await readText(s3, TARGETS.servingBucket, "config.json")) as string), CONFIG);
     for (const [key, cacheControl] of [
       ["index.html", NO_CACHE],
       ["config.json", NO_CACHE],
