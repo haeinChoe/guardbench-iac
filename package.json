@@ -2,16 +2,18 @@
   "name": "guardbench-iac",
   "private": true,
   "type": "module",
-  "description": "Performance experiment entrypoint scripts and their tests",
+  "description": "Performance experiment and Frontend deploy scripts and their tests",
   "engines": {
     "node": ">=24"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "node --test \"tests/performance/*.test.ts\"",
-    "test:floci": "FLOCI_PIPELINE=1 node --test --test-concurrency=1 tests/floci/pipeline.test.ts"
+    "test": "node --test \"tests/performance/*.test.ts\" \"tests/frontend-deploy/*.test.ts\"",
+    "test:floci": "FLOCI_PIPELINE=1 node --test --test-concurrency=1 tests/floci/pipeline.test.ts",
+    "test:floci:frontend": "FLOCI_PIPELINE=1 node --test --test-concurrency=1 tests/floci/frontend-deploy.test.ts"
   },
   "dependencies": {
+    "@aws-sdk/client-cloudfront": "3.1160.0",
     "@aws-sdk/client-cloudwatch": "3.1160.0",
     "@aws-sdk/client-cloudwatch-logs": "3.1160.0",
     "@aws-sdk/client-codebuild": "3.1160.0",
@@ -19,7 +21,8 @@
     "@aws-sdk/client-rds": "3.1160.0",
     "@aws-sdk/client-s3": "3.1160.0",
     "@aws-sdk/client-sagemaker": "3.1160.0",
-    "@aws-sdk/client-sqs": "3.1160.0"
+    "@aws-sdk/client-sqs": "3.1160.0",
+    "@aws-sdk/client-ssm": "3.1160.0"
   },
   "devDependencies": {
     "@aws-sdk/client-ec2": "3.1160.0",

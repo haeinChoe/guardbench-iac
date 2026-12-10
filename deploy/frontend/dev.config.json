@@ -1,0 +1,5 @@
+{
+  "dataMode": "api",
+  "apiBaseUrl": "/api/v1",
+  "environment": "dev"
+}
