@@ -9,7 +9,8 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "node --test \"tests/performance/*.test.ts\" \"tests/frontend-deploy/*.test.ts\"",
-    "test:floci": "FLOCI_PIPELINE=1 node --test --test-concurrency=1 tests/floci/pipeline.test.ts"
+    "test:floci": "FLOCI_PIPELINE=1 node --test --test-concurrency=1 tests/floci/pipeline.test.ts",
+    "test:floci:frontend": "FLOCI_PIPELINE=1 node --test --test-concurrency=1 tests/floci/frontend-deploy.test.ts"
   },
   "dependencies": {
     "@aws-sdk/client-cloudfront": "3.1160.0",
