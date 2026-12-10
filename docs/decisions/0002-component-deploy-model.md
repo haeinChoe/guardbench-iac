@@ -2,7 +2,7 @@
 
 > Status: APPROVED
 > Owner: Infrastructure
-> Last reviewed: 2026-12-10
+> Last reviewed: 2026-12-11
 > Canonical source: GitHub
 > Origin: GitHub Issue #22, #30
 
@@ -78,9 +78,17 @@ Frontend는 빌드 시점 변수 대신 제공 버킷의 `config.json`을 읽는
 
 | 키 | 값 |
 | --- | --- |
-| `dataMode` | `api` 또는 `demo` |
-| `apiBaseUrl` | API 기준 경로 |
+| `dataMode` | 기본 모드. `api` 또는 `demo` |
+| `allowedModes` | 허용 모드 목록. 비어 있지 않고 중복이 없으며 `dataMode`를 포함한다 |
+| `apiBaseUrl` | API 기준 경로. `allowedModes`에 `api`가 있으면 비어 있으면 안 된다 |
 | `environment` | 환경 이름 |
+
+환경마다 기본 모드와 허용 모드를 이 저장소가 정한다. 사용자는 허용 모드 안에서 브라우저에서 모드를 고른다([Frontend ADR 0006](https://github.com/haeinChoe/guardbench-frontend/blob/dev/docs/decisions/0006-user-mode-selection.md)).
+
+| 환경 | `dataMode` | `allowedModes` |
+| --- | --- | --- |
+| dev | `api` | `api`, `demo` |
+| 릴리스 | `api` | `api` |
 
 - 파일이 없거나 형식이 틀리면 오류로 처리한다. 기본값으로 대체하지 않는다.
 - 비밀값을 넣지 않는다. 브라우저에 그대로 공개되는 파일이다.
@@ -202,4 +210,5 @@ Terraform apply가 제공 버킷, 보관 버킷, CloudFront distribution ID를 S
 
 ## 변경 이력
 
+- 2026-12-11 (#32): `config.json`에 `allowedModes`를 추가했다. 환경은 기본·허용 모드만 정하고, 허용 범위 안의 전환은 Frontend 사용자가 한다. 모드 전환마다 설정 PR과 배포가 필요하지 않게 하고, 릴리스 환경은 설정으로 demo를 막는다.
 - 2026-12-10 (#30): 배포 트리거를 `repository_dispatch`에서 `workflow_dispatch`(ref `dev`)로 바꿨다. `repository_dispatch`는 기본 브랜치(`main`) workflow로만 실행되어 dev 환경 배포가 릴리스 버전에 묶였다. dev와 릴리스의 분리를 명시하고, 배포 role은 `dev` 브랜치 workflow만 신뢰한다.
