@@ -52,8 +52,9 @@ export class RunState {
 const STATUS_FUNCTIONS = ["always()", "success()", "failure()", "cancelled()"];
 
 /**
- * Evaluate a step `if`. Only the forms the workflow uses are understood: terms joined by `&&`,
- * each a status function or an equality of a step outcome or output with a quoted string.
+ * Evaluate a step `if`. Only the forms the workflows use are understood: terms joined by `&&`,
+ * each a status function, a step outcome compared (`==`, `!=`) with a quoted string, or a step
+ * output equal to one.
  * Anything else throws, so a new kind of condition cannot slip past the tests unnoticed.
  * Like GitHub, a condition without a status function also requires the job to be successful.
  */
@@ -81,9 +82,9 @@ function evaluateTerm(term: string, state: RunState): boolean {
     case "cancelled()":
       return state.cancelled;
   }
-  const outcome = /^steps\.([a-z_]+)\.outcome == '([a-z]+)'$/.exec(term);
+  const outcome = /^steps\.([a-z_]+)\.outcome (==|!=) '([a-z]+)'$/.exec(term);
   if (outcome) {
-    return state.outcome(outcome[1]) === outcome[2];
+    return (state.outcome(outcome[1]) === outcome[3]) === (outcome[2] === "==");
   }
   const output = /^steps\.([a-z_]+)\.outputs\.([a-z_]+) == '([a-z]+)'$/.exec(term);
   if (output) {

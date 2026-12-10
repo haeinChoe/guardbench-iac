@@ -76,8 +76,14 @@ describe("evaluateIf", () => {
     assert.equal(evaluateIf("success()", state()), true);
   });
 
+  it("compares a step outcome with !=", () => {
+    // No outcome is recorded for x, so it differs from any value.
+    assert.equal(evaluateIf("steps.x.outcome != 'success'", state()), true);
+    assert.equal(evaluateIf("steps.x.outcome == 'success'", state()), false);
+  });
+
   it("rejects expressions it does not understand", () => {
-    for (const expression of ["always() || failure()", "${{ always() }}", "steps.x.outcome != 'success'", "!cancelled()"]) {
+    for (const expression of ["always() || failure()", "${{ always() }}", "steps.x.outputs.y != 'true'", "!cancelled()"]) {
       assert.throws(() => evaluateIf(expression, state()), /unsupported condition/, expression);
     }
   });
