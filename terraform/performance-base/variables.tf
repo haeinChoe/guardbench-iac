@@ -143,6 +143,17 @@ variable "performance_experiment_github_repository" {
   default     = "haeinChoe/guardbench-iac"
 }
 
+variable "performance_experiment_github_owner_id" {
+  description = "Numeric GitHub ID of the owner of performance_experiment_github_repository, used in the immutable OIDC sub claim (haeinChoe)"
+  type        = string
+  default     = "280029171"
+
+  validation {
+    condition     = can(regex("^[0-9]+$", var.performance_experiment_github_owner_id))
+    error_message = "performance_experiment_github_owner_id must be a numeric GitHub owner ID."
+  }
+}
+
 variable "performance_experiment_github_environment" {
   description = "GitHub environment name trusted via GitHub OIDC environment sub claim"
   type        = string

@@ -39,6 +39,13 @@ locals {
   ]
 }
 
+locals {
+  experiment_oidc_repository_parts = split("/", var.performance_experiment_github_repository)
+  # The repository issues immutable subjects: owner and repository names carry
+  # their numeric IDs.
+  experiment_oidc_subject = "repo:${local.experiment_oidc_repository_parts[0]}@${var.performance_experiment_github_owner_id}/${local.experiment_oidc_repository_parts[1]}@${var.performance_experiment_github_repository_id}:environment:${var.performance_experiment_github_environment}"
+}
+
 data "aws_iam_policy_document" "performance_experiment_assume_role" {
   statement {
     sid     = "GitHubActionsPerformanceEntrypoint"
@@ -61,9 +68,7 @@ data "aws_iam_policy_document" "performance_experiment_assume_role" {
     condition {
       test     = "StringEquals"
       variable = "token.actions.githubusercontent.com:sub"
-      values = [
-        "repo:${var.performance_experiment_github_repository}:environment:${var.performance_experiment_github_environment}",
-      ]
+      values   = [local.experiment_oidc_subject]
     }
 
     # The token must come from the entrypoint workflow file at the trusted ref, and from the

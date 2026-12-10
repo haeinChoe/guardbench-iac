@@ -92,7 +92,7 @@ terraform apply tfplan
   - buildspec의 build 단계는 입력 검증, 공개 Backend 저장소(`haeinChoe/guardbench-backend`)의 40자리 commit SHA(`BACKEND_COMMIT`) checkout, `performance/k6/VERSION`의 `k6` 설치, Python 의존성 설치를 먼저 수행한 뒤 ADR 0017 CLI 인자(`--api-url`, `--target-url`, `--target-model`, 선택적 `--target-revision`, `--scenario`, `--dataset`, `--result-dir`)로 Runner를 실행합니다. Runner 실행 전 단계가 실패하면 `runner-exit-code`는 `2`입니다.
   - post_build 단계는 항상 실행되어 종료 코드(`0` PASS / `1` FAIL / `2` 오류)를 결과 디렉터리의 `runner-exit-code` 파일과 함께 `RESULT_S3_PREFIX`에 업로드하고, build는 동일한 종료 코드로 끝납니다.
 - **실험 전용 GitHub OIDC Role**(`performance_experiment_github_actions_role_arn`):
-  - `haeinChoe/guardbench-iac`의 `performance-experiment` GitHub environment(`sub`: `repo:haeinChoe/guardbench-iac:environment:performance-experiment`)만 신뢰합니다. 추가로 다음 조건을 모두 만족하는 토큰만 허용합니다.
+  - `haeinChoe/guardbench-iac`의 `performance-experiment` GitHub environment(`sub`: `repo:haeinChoe@280029171/guardbench-iac@1387017401:environment:performance-experiment`, owner ID는 `performance_experiment_github_owner_id`, repository ID는 `performance_experiment_github_repository_id`)만 신뢰합니다. 추가로 다음 조건을 모두 만족하는 토큰만 허용합니다.
     - `job_workflow_ref` = `haeinChoe/guardbench-iac/<performance_experiment_workflow_path>@<performance_experiment_workflow_ref>` (기본 `.github/workflows/performance-experiment.yml`, `refs/heads/dev`)
     - `repository_id` = `performance_experiment_github_repository_id` (기본 `1387017401`)
   - 진입점 workflow job은 `environment: performance-experiment`를 사용해야 하며, GitHub repository 설정에서 `performance-experiment` environment의 deployment branch를 `dev`로 제한해야 합니다.
