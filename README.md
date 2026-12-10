@@ -163,20 +163,26 @@ performance-experiment:
 guardbench-iac/
 ├─ .github/
 │  └─ workflows/
+│     ├─ deploy-frontend.yml               # Frontend dev 배포
 │     ├─ performance-experiment.yml        # 성능 실험 단일 진입점
 │     └─ performance-experiment-ci.yml     # 진입점 PR 검증(단위 테스트, actionlint, Floci 파이프라인 테스트)
 ├─ bootstrap/
 │  └─ setup-remote-state.ps1
 ├─ codebuild/
 │  └─ performance-runner.buildspec.yml
+├─ deploy/
+│  └─ frontend/dev.config.json             # Frontend 실행 설정(/config.json) 원본
 ├─ docs/
+│  ├─ frontend-deploy.md
 │  ├─ performance-experiment.md
 │  └─ decisions/
 │     ├─ 0001-performance-experiment-platform.md
 │     └─ 0002-component-deploy-model.md
 ├─ scripts/
+│  ├─ frontend-deploy/                     # Frontend 배포 단계별 TypeScript CLI (검증, 빌드, 업로드, smoke, 복구, 정리)
 │  └─ performance/                         # 진입점 단계별 TypeScript CLI (실행 전 확인, CodeBuild, 수집, 결합, 삭제 확인)
 ├─ tests/
+│  ├─ frontend-deploy/                     # Frontend 배포 단위 테스트(node:test)
 │  ├─ performance/                         # scripts 단위 테스트(node:test)
 │  └─ floci/                               # Floci 파이프라인 테스트
 ├─ package.json                            # scripts 의존성(AWS SDK v3)과 실행 명령
@@ -192,6 +198,8 @@ guardbench-iac/
 ```
 
 상세 실행 절차, state 연결, import/apply 주의사항은 [Terraform runbook](terraform/README.md)을 기준으로 합니다.
+
+Frontend 배포 실행(수동 실행, 롤백, environment 변수)은 [Frontend 배포 실행 안내](docs/frontend-deploy.md)를 따릅니다.
 
 성능 실험 실행 방법은 [성능 실험 실행 안내](docs/performance-experiment.md)를 따릅니다. 아키텍처 결정은 [docs/decisions](docs/decisions/)에 기록합니다. 성능 실험 플랫폼 결정은 [ADR 0001](docs/decisions/0001-performance-experiment-platform.md), 컴포넌트 배포 모델과 Frontend 배포 결정은 [ADR 0002](docs/decisions/0002-component-deploy-model.md)를 따릅니다.
 
