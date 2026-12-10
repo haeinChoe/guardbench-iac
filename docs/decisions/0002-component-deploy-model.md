@@ -4,11 +4,11 @@
 > Owner: Infrastructure
 > Last reviewed: 2026-12-10
 > Canonical source: GitHub
-> Origin: GitHub Issue #22
+> Origin: GitHub Issue #22, #30
 
 - ADR Status: ACCEPTED
 - Decision date: 2026-12-10
-- Related Issue: #22; Frontend 저장소 haeinChoe/guardbench-frontend (ADR 0002, `docs/operations/frontend-deployment.md` 갱신 대상)
+- Related Issue: #22, #30; Frontend 저장소 haeinChoe/guardbench-frontend (ADR 0002, `docs/operations/frontend-deployment.md` 갱신 대상)
 
 ## Context
 
@@ -39,9 +39,9 @@ Frontend 배포는 Frontend 저장소의 `deploy.yml`이 `main` push 때 S3 sync
 ### 흐름
 
 ```
-Frontend  PR → CI 검증 → 리뷰 → dev 병합 → repository_dispatch(sha)
+Frontend  PR → CI 검증 → 리뷰 → dev 병합 → workflow_dispatch API(ref dev, sha)
 
-이 저장소  Frontend 배포 workflow (GitHub Environment dev, OIDC)
+이 저장소  dev 브랜치의 Frontend 배포 workflow (GitHub Environment dev, OIDC)
             1. sha가 Frontend dev 이력에 있는지 검증
             2. 보관 버킷에 sha의 빌드가 있으면 재사용, 없으면 빌드해 보관
             3. SSM Parameter에서 배포 대상 값 읽기
@@ -52,8 +52,8 @@ Frontend  PR → CI 검증 → 리뷰 → dev 병합 → repository_dispatch(sha
 ```
 
 - Frontend CI는 검증만 한다. lint, test, component test, 타입 검사다. 배포용 산출물은 만들지 않는다.
-- `dev` 병합 후 Frontend는 이 저장소에 `repository_dispatch`로 sha를 보낸다. 인증은 이 저장소의 Contents: write 권한만 가진 토큰이다.
-- 수동 실행은 sha를 입력받아 특정 버전을 배포하거나 롤백한다. 같은 검증을 거친다.
+- `dev` 병합 후 Frontend는 이 저장소의 배포 workflow를 `workflow_dispatch` API로 실행한다. `ref`는 `dev`, 입력은 sha다. 인증은 이 저장소의 Actions: write 권한만 가진 토큰이다.
+- 수동 배포와 롤백도 같은 트리거에 sha를 입력해 실행한다. 같은 검증을 거친다.
 - 같은 환경에는 배포를 하나씩만 실행한다. 대기 중인 배포는 더 새로운 요청으로 대체된다.
 
 ### 빌드와 두 버킷
@@ -123,7 +123,7 @@ Terraform apply가 제공 버킷, 보관 버킷, CloudFront distribution ID를 S
 
 ### 권한
 
-- 배포 role은 이 저장소의 GitHub Environment `dev`만 신뢰한다.
+- 배포 role은 이 저장소의 GitHub Environment `dev`와 `dev` 브랜치의 배포 workflow 파일만 신뢰한다. GitHub Environment `dev`의 deployment branch도 `dev`로 제한한다.
 - 배포 role 권한은 제공 버킷과 보관 버킷의 객체 읽기·쓰기, 해당 distribution의 invalidation, 해당 SSM 경로 읽기로 제한한다.
 - Frontend 저장소에는 AWS 자격 증명과 OIDC 신뢰 설정을 두지 않는다.
 
@@ -134,10 +134,11 @@ Terraform apply가 제공 버킷, 보관 버킷, CloudFront distribution ID를 S
 - Frontend 저장소의 `main` push 배포 job과 그 AWS secret 의존
 - 이 저장소의 `frontend_github_actions_deploy` role(신뢰 정책)과 `terraform/dev`의 inline policy
 
-### 반영 시점
+### dev와 릴리스의 분리
 
-`repository_dispatch`는 기본 브랜치(`main`)의 workflow로만 실행된다.
-그래서 자동 트리거는 이 workflow가 릴리스로 `main`에 들어간 뒤 동작한다. 그 전에는 수동 실행으로 확인한다.
+- dev 환경은 각 저장소의 `dev`로 움직인다. 컴포넌트의 `dev` 커밋을 이 저장소 `dev` 브랜치의 workflow가 배포한다. workflow 변경도 이 저장소 `dev`에 병합되는 즉시 dev 배포에 반영된다.
+- `main`은 릴리스 조합에만 쓴다. 릴리스 배포는 `main`의 릴리스 기록을 기준으로 같은 배포 로직을 실행하며, 별도 작업에서 정한다.
+- 배포 workflow는 `dev`가 아닌 ref로 실행되면 거부한다.
 
 ## Alternatives
 
@@ -166,6 +167,10 @@ Terraform apply가 제공 버킷, 보관 버킷, CloudFront distribution ID를 S
 7. **버전별 경로와 CloudFront KeyValueStore로 전환한다(blue/green).**
    - 전환과 롤백이 진입 파일 복사 없이 값 하나로 끝난다.
    - CloudFront Function과 KeyValueStore를 새로 관리해야 한다. 이후 개선 과제로 남긴다.
+8. **`repository_dispatch`로 배포 신호를 보낸다.**
+   - 이벤트 이름만으로 보낼 수 있고 토큰 권한이 Contents: write다.
+   - 하지만 항상 기본 브랜치(`main`)의 workflow로 실행된다. `main`은 릴리스 전용이므로 dev 환경 배포가 릴리스 버전의 workflow에 묶이고, workflow 변경이 릴리스 전까지 반영되지 않는다. 선택하지 않는다.
+   - `workflow_dispatch`는 실행할 ref를 지정할 수 있고, 수동 배포·롤백과 같은 트리거·입력을 쓴다.
 
 ## Consequences
 
@@ -180,7 +185,6 @@ Terraform apply가 제공 버킷, 보관 버킷, CloudFront distribution ID를 S
 - CI가 검증한 빌드와 배포한 빌드는 같은 소스에서 따로 만든 결과물이다. lockfile과 고정 Node 버전으로 차이를 줄이고, 배포된 빌드는 smoke check로 검증한다.
 - 저장소 사이에 신호 단계가 하나 생기고, dispatch 토큰을 관리해야 한다.
 - 보관 버킷과 제공 버킷의 정리 규칙을 관리해야 한다.
-- 자동 트리거는 릴리스 이후에 동작한다.
 
 **되돌리기:** 기존 Frontend 배포 경로는 이미 동작하지 않으므로, 새 경로로 전환하는 동안 잃는 동작은 없다. 이 결정을 되돌리려면 새 ADR로 대체한다.
 
@@ -193,4 +197,9 @@ Terraform apply가 제공 버킷, 보관 버킷, CloudFront distribution ID를 S
 - 수동 실행으로 dev 배포 → smoke check 통과 → 이전 sha로 롤백이 한 번 통과한다.
 - 업로드를 중간에 실패시켜도 기존 사이트가 그대로 응답한다.
 - smoke check를 실패시키면 이전 버전으로 복구된다.
+- 배포 workflow가 `dev` 외 ref에서 실행되면 배포 전에 실패한다.
 - 실제 apply와 배포는 결정권자의 명시 승인 후에 한다.
+
+## 변경 이력
+
+- 2026-12-10 (#30): 배포 트리거를 `repository_dispatch`에서 `workflow_dispatch`(ref `dev`)로 바꿨다. `repository_dispatch`는 기본 브랜치(`main`) workflow로만 실행되어 dev 환경 배포가 릴리스 버전에 묶였다. dev와 릴리스의 분리를 명시하고, 배포 role은 `dev` 브랜치 workflow만 신뢰한다.
