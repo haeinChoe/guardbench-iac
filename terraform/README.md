@@ -1,6 +1,6 @@
 # GuardBench Terraform Runbook
 
-이 디렉터리는 [ADR 0001](../docs/decisions/0001-performance-experiment-platform.md)과 [ADR 0003](../docs/decisions/0003-frontend-infra-root.md)에 따라 여섯 개의 독립 Terraform root로 구성됩니다. 각 root는 동일한 S3 remote state bucket(`guardbench-terraform-state`, `ap-northeast-2`, S3 native locking)에서 독립 state 키를 사용합니다.
+이 디렉터리는 [ADR 0001](../docs/decisions/0001-performance-experiment-platform.md)과 [ADR 0003](../docs/decisions/0003-frontend-infra-root.md)에 따라 여섯 개의 독립 Terraform root로 구성됩니다. 각 root는 동일한 S3 remote state bucket(`guardbench-terraform-state-apne2`, `ap-northeast-2`, S3 native locking)에서 독립 state 키를 사용합니다.
 
 ## Root 구성 및 의존 관계
 

@@ -6,7 +6,7 @@ environment = "dev"
 aws_region  = "ap-northeast-2"
 
 # shared, github-oidc root state 연결
-remote_state_bucket   = "guardbench-terraform-state"
+remote_state_bucket   = "guardbench-terraform-state-apne2"
 remote_state_region   = "ap-northeast-2"
 shared_state_key      = "shared/terraform.tfstate"
 github_oidc_state_key = "github-oidc/terraform.tfstate"

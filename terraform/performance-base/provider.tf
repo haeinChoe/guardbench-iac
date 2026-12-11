@@ -10,7 +10,7 @@ terraform {
 
   # Remote State Backend (S3 native locking, Terraform >= 1.10)
   backend "s3" {
-    bucket       = "guardbench-terraform-state"
+    bucket       = "guardbench-terraform-state-apne2"
     key          = "performance-base/terraform.tfstate"
     region       = "ap-northeast-2"
     use_lockfile = true
