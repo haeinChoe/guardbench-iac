@@ -20,6 +20,8 @@ Closes # / Refs # / 해당 없음 — 사유:
 
 영향 root:
 
+- [ ] terraform/github-oidc
+- [ ] terraform/frontend-dev
 - [ ] terraform/shared
 - [ ] terraform/dev
 - [ ] terraform/performance-base

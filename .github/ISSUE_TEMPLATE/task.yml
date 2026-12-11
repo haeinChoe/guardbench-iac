@@ -37,6 +37,8 @@ body:
       description: 변경이 닿는 Terraform root와 영역을 모두 선택합니다.
       multiple: true
       options:
+        - terraform/github-oidc
+        - terraform/frontend-dev
         - terraform/shared
         - terraform/dev
         - terraform/performance-base
