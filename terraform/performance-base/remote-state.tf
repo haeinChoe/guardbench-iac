@@ -8,6 +8,16 @@ data "terraform_remote_state" "shared" {
   }
 }
 
+data "terraform_remote_state" "github_oidc" {
+  backend = "s3"
+
+  config = {
+    bucket = var.remote_state_bucket
+    key    = var.github_oidc_state_key
+    region = var.remote_state_region
+  }
+}
+
 data "aws_caller_identity" "current" {}
 
 data "aws_partition" "current" {}

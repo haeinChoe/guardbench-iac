@@ -1,0 +1,14 @@
+# 실제 사용 시 terraform.tfvars로 복사 후 값을 입력하세요.
+# cp terraform.tfvars.example terraform.tfvars
+
+project     = "guardbench"
+environment = "dev"
+aws_region  = "ap-northeast-2"
+
+# github-oidc root state 연결
+remote_state_bucket   = "guardbench-terraform-state"
+remote_state_region   = "ap-northeast-2"
+github_oidc_state_key = "github-oidc/terraform.tfstate"
+
+# Backend를 연결할 때만 설정합니다. 값이 있으면 CloudFront가 /api/*를 이 도메인으로 HTTP 전달합니다.
+# api_origin_domain = "guardbench-dev-alb-1234567890.ap-northeast-2.elb.amazonaws.com"

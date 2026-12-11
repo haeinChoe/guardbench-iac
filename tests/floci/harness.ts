@@ -66,7 +66,7 @@ export const REPO_ROOT = resolve(import.meta.dirname, "../..");
 const FLOCI_IMAGE = "floci/floci:2.4.0@sha256:5ee85db604c4aa74ac76e07ea5cc83086f37bb472bf3dbb97e34019e48efae9c";
 export const REGION = "ap-northeast-2";
 const STATE_BUCKET = "guardbench-terraform-state";
-const ROOTS = ["shared", "performance-base", "performance-experiment"] as const;
+const ROOTS = ["github-oidc", "shared", "performance-base", "performance-experiment"] as const;
 const STATE_KEYS: Record<string, string> = Object.fromEntries(ROOTS.map((root) => [root, `${root}/terraform.tfstate`]));
 const INFRASTRUCTURE_REVISION = "0123456789abcdef0123456789abcdef01234567";
 export const PRESET = "validation";
@@ -289,10 +289,11 @@ ${endpoints}
 }
 `;
   const upstream: Record<string, string[]> = {
-    "performance-base": ["shared"],
+    shared: ["github_oidc"],
+    "performance-base": ["shared", "github_oidc"],
     "performance-experiment": ["shared", "performance_base"],
   };
-  const names: Record<string, string> = { shared: "shared", performance_base: "performance-base" };
+  const names: Record<string, string> = { github_oidc: "github-oidc", performance_base: "performance-base" };
   for (const name of upstream[root] ?? []) {
     text += `
 data "terraform_remote_state" "${name.replaceAll("-", "_")}" {
@@ -740,7 +741,7 @@ export class Pipeline {
   }
 }
 
-/** Floci, stub images and the always-on layers (shared, performance-base), applied once. */
+/** Floci, stub images and the always-on layers (github-oidc, shared, performance-base), applied once. */
 export class Environment {
   readonly floci = new Floci();
   readonly images = new Images();
@@ -761,6 +762,7 @@ export class Environment {
       .send(new CreateBucketCommand({ Bucket: STATE_BUCKET, CreateBucketConfiguration: { LocationConstraint: REGION } }));
     this.workspace = Workspace.create(this.floci);
     const layers: [string, string[]][] = [
+      ["github-oidc", []],
       ["shared", []],
       [
         "performance-base",
