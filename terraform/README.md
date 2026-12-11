@@ -79,6 +79,7 @@ terraform apply tfplan
   - apply 후 이 저장소의 GitHub Environment `dev`에 변수 `AWS_REGION`과 `FRONTEND_DEPLOY_ROLE_ARN`(`frontend-dev`의 `frontend_deploy_role_arn` output)을 설정합니다.
   - GitHub 저장소 설정에서 Environment `dev`의 deployment branch를 `dev`로 제한해야 합니다. 배포 workflow는 `workflow_dispatch`를 `ref: dev`로 호출해 실행합니다.
 - `api_origin_domain`(기본 `null`)을 지정하면 CloudFront에 `/api/*` origin과 behavior를 만들어 그 도메인으로 보냅니다. 지정하지 않으면 S3 origin만 둡니다. 연결 절차는 [Frontend 배포 실행 안내](../docs/frontend-deploy.md#backend-연결)를 따릅니다.
+- `api_origin_domain` 유무와 형식 검사 테스트(AWS 접근 없음): `cd terraform/frontend-dev && terraform init -backend=false && terraform test`
 - **Frontend 배포 Role**(`<project>-<environment>-frontend-deploy`, output `frontend_deploy_role_arn`·`frontend_deploy_role_name`)은 다음 조건을 모두 만족하는 GitHub OIDC 토큰만 신뢰합니다([ADR 0002](../docs/decisions/0002-component-deploy-model.md)).
   - `aud` = `sts.amazonaws.com`
   - `sub` = `repo:haeinChoe@280029171/guardbench-iac@1387017401:environment:dev` (`frontend_deploy_github_repository`, `frontend_deploy_github_owner_id`, `frontend_deploy_github_repository_id`로 구성)
