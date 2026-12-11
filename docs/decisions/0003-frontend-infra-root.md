@@ -1,12 +1,12 @@
 # 0003. Frontend 인프라를 독립 Terraform root로 분리
 
-> Status: DRAFT
+> Status: APPROVED
 > Owner: Infrastructure
 > Last reviewed: 2026-12-11
 > Canonical source: GitHub
 > Origin: GitHub Issue #36
 
-- ADR Status: PROPOSED
+- ADR Status: ACCEPTED
 - Decision date: 2026-12-11
 - Related Issue: #36; ADR 0001(root 표 갱신), ADR 0002(Frontend 배포 자원 위치 갱신); Frontend 저장소 haeinChoe/guardbench-frontend ADR 0005·0006
 
