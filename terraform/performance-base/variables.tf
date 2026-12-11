@@ -34,6 +34,12 @@ variable "shared_state_key" {
   default     = "shared/terraform.tfstate"
 }
 
+variable "github_oidc_state_key" {
+  description = "Remote state key for the GitHub OIDC provider root"
+  type        = string
+  default     = "github-oidc/terraform.tfstate"
+}
+
 variable "api_container_port" {
   description = "Port exposed by the Performance API container"
   type        = number

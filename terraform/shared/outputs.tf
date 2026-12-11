@@ -133,7 +133,7 @@ output "ecs_cluster_arn" {
 }
 
 # ============================================
-# Shared ALB Access Logs / OIDC Outputs
+# Shared ALB Access Logs / Backend 배포 Role Outputs
 # ============================================
 output "alb_access_logs_bucket_name" {
   description = "Private S3 bucket for Public and Performance ALB access logs"
@@ -143,21 +143,6 @@ output "alb_access_logs_bucket_name" {
 output "alb_access_logs_bucket_arn" {
   description = "Private S3 bucket ARN for Public and Performance ALB access logs"
   value       = aws_s3_bucket.alb_access_logs.arn
-}
-
-output "github_oidc_provider_arn" {
-  description = "GitHub Actions OIDC provider ARN"
-  value       = local.github_oidc_provider_arn
-}
-
-output "frontend_deploy_role_arn" {
-  description = "Role ARN used by the frontend deploy workflow via OIDC"
-  value       = aws_iam_role.frontend_deploy.arn
-}
-
-output "frontend_deploy_role_name" {
-  description = "Role name used by the frontend deploy workflow via OIDC"
-  value       = aws_iam_role.frontend_deploy.name
 }
 
 output "backend_github_actions_role_arn" {

@@ -12,9 +12,9 @@ describe("frontend config", () => {
   });
 
   const accepted: [string, FrontendConfig][] = [
-    ["only api allowed", { ...CONFIG, allowedModes: ["api"] }],
-    ["only demo allowed, with an empty API base URL", { ...CONFIG, dataMode: "demo", allowedModes: ["demo"], apiBaseUrl: "" }],
-    ["demo as the default of both modes", { ...CONFIG, dataMode: "demo" }],
+    ["only api allowed", { ...CONFIG, dataMode: "api", allowedModes: ["api"] }],
+    ["only demo allowed, with an empty API base URL", { ...CONFIG, allowedModes: ["demo"], apiBaseUrl: "" }],
+    ["api as the default of both modes", { ...CONFIG, dataMode: "api" }],
   ];
   for (const [name, value] of accepted) {
     it(`accepts ${name}`, () => {
@@ -37,10 +37,10 @@ describe("frontend config", () => {
     ["an empty allowedModes", { ...CONFIG, allowedModes: [] }, /non-empty array/],
     ["an unknown mode in allowedModes", { ...CONFIG, allowedModes: ["api", "mock"] }, /non-empty array/],
     ["a repeated mode in allowedModes", { ...CONFIG, allowedModes: ["api", "api"] }, /must not repeat/],
-    ["an allowedModes without dataMode", { ...CONFIG, allowedModes: ["demo"] }, /must include config\.dataMode/],
+    ["an allowedModes without dataMode", { ...CONFIG, allowedModes: ["api"] }, /must include config\.dataMode/],
     ["a missing apiBaseUrl", without("apiBaseUrl"), /config\.apiBaseUrl/],
-    ["an empty apiBaseUrl in api mode", { ...CONFIG, apiBaseUrl: "" }, /config\.apiBaseUrl/],
-    ["an empty apiBaseUrl when api is only allowed", { ...CONFIG, dataMode: "demo", apiBaseUrl: "" }, /config\.apiBaseUrl/],
+    ["an empty apiBaseUrl in api mode", { ...CONFIG, dataMode: "api", apiBaseUrl: "" }, /config\.apiBaseUrl/],
+    ["an empty apiBaseUrl when api is only allowed", { ...CONFIG, apiBaseUrl: "" }, /config\.apiBaseUrl/],
     ["a non-string apiBaseUrl", { ...CONFIG, apiBaseUrl: 1 }, /config\.apiBaseUrl/],
     ["an empty environment", { ...CONFIG, environment: "" }, /config\.environment/],
     ["an extra key", { ...CONFIG, apiKey: "secret" }, /unknown keys: apiKey/],

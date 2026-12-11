@@ -2,7 +2,7 @@
 
 > Status: APPROVED
 > Owner: Infrastructure
-> Last reviewed: 2026-11-22
+> Last reviewed: 2026-12-11
 > Canonical source: GitHub
 > Origin: GitHub Issue #12
 
@@ -31,8 +31,10 @@ root 사이에 필요한 값은 위쪽 root의 output을 `terraform_remote_state
 
 | root | 담는 것 | 수명 |
 | --- | --- | --- |
-| `terraform/shared` | VPC, VPC endpoint, ECR, ECS cluster, GitHub OIDC provider와 공통 IAM | 상시 |
-| `terraform/dev` | dev API·Worker·RDS·SQS·ALB, Frontend, dev용 SageMaker endpoint | 상시 |
+| `terraform/github-oidc` | GitHub Actions OIDC provider | 상시 |
+| `terraform/frontend-dev` | Frontend 제공·보관 버킷, CloudFront, 배포 대상 SSM Parameter, Frontend 배포 role | 상시 |
+| `terraform/shared` | VPC, VPC endpoint, ECR, ECS cluster, Backend 공통 IAM | 상시 |
+| `terraform/dev` | dev API·Worker·RDS·SQS·ALB, dev용 SageMaker endpoint | 상시 |
 | `terraform/performance-base` | 성능 RDS, 성능 SQS·DLQ, 성능 internal ALB, CodeBuild 프로젝트, 결과 S3, 실험 전용 OIDC role | 상시 (RDS는 미사용 시 정지 가능) |
 | `terraform/performance-experiment` | 성능 API·Worker ECS service와 task definition, 성능 전용 SageMaker endpoint, Demo AI Target | 실험마다 생성·삭제 |
 
@@ -125,3 +127,7 @@ root 사이에 필요한 값은 위쪽 root의 output을 `terraform_remote_state
 - 실험 층 plan이 dev root와 기반 층 자원을 포함하지 않는다.
 - 진입점 workflow가 성공·측정 FAIL·실행 오류·취소 모두에서 destroy를 실행하고 결과를 확인한다.
 - 실제 dev 계정에서 구성 하나로 apply → 확인 → 실행 → 결과 → destroy를 한 번 통과한다. 이 단계는 apply 승인 후에 한다.
+
+## 변경 이력
+
+- 2026-12-11 (#38): root 표를 [ADR 0003](0003-frontend-infra-root.md)에 맞췄다. Frontend 자원은 `terraform/frontend-dev`, GitHub OIDC provider는 `terraform/github-oidc`가 가진다. Frontend를 Backend 없이 apply하고 배포하기 위해서다.

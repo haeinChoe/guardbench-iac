@@ -3,19 +3,21 @@
 > Status: DRAFT
 > Owner: Infrastructure
 > Origin: GitHub Issue #25
-> 근거: [ADR 0002](decisions/0002-component-deploy-model.md)
+> 근거: [ADR 0002](decisions/0002-component-deploy-model.md), [ADR 0003](decisions/0003-frontend-infra-root.md)
 
 [`Deploy Frontend`](../.github/workflows/deploy-frontend.yml) workflow가 Frontend commit 하나를 dev에 배포합니다.
 
 ## 실행 전 준비
 
-1. `terraform/shared`와 `terraform/dev`를 apply합니다. apply가 배포 role, 두 버킷, SSM Parameter를 만듭니다.
+1. 다음 순서로 두 Terraform root를 apply합니다. Backend root는 필요하지 않습니다. 절차는 [Terraform runbook](../terraform/README.md)을 따릅니다.
+   1. `terraform/github-oidc`: GitHub Actions OIDC provider를 만듭니다. 계정에 이미 있으면 `github_oidc_provider_arn` 변수로 ARN을 지정합니다.
+   2. `terraform/frontend-dev`: 배포 role, 두 버킷, CloudFront, SSM Parameter를 만듭니다.
 2. 이 저장소에 GitHub environment `dev`를 만들어 deployment branch를 `dev`로 제한하고, 다음 변수를 설정합니다.
 
 | 종류 | 이름 | 값 |
 | --- | --- | --- |
 | variable | `AWS_REGION` | 자원을 만든 region |
-| variable | `FRONTEND_DEPLOY_ROLE_ARN` | `terraform/shared`가 만든 `guardbench-dev-frontend-deploy` role의 ARN |
+| variable | `FRONTEND_DEPLOY_ROLE_ARN` | `terraform/frontend-dev`가 만든 `guardbench-dev-frontend-deploy` role의 ARN (output `frontend_deploy_role_arn`) |
 
 버킷 이름, distribution ID, 사이트 주소는 설정하지 않습니다. workflow가 SSM Parameter에서 읽습니다.
 
@@ -25,6 +27,21 @@
 | `/guardbench/dev/frontend/artifact-bucket` | 보관 버킷 이름 |
 | `/guardbench/dev/frontend/distribution-id` | CloudFront distribution ID |
 | `/guardbench/dev/frontend/url` | 사이트 주소 |
+
+## Backend 연결
+
+`terraform/frontend-dev`의 `api_origin_domain` 변수가 CloudFront의 `/api/*` 연결을 정합니다.
+
+| `api_origin_domain` | CloudFront |
+| --- | --- |
+| 없음 (기본값) | S3 origin만 있습니다. `/api/*` behavior가 없으므로 `api` 모드를 고르면 API 오류가 표시됩니다 |
+| Backend 도메인 | `/api/*` 요청을 그 도메인으로 HTTP(80) 전달합니다. 캐시하지 않습니다 |
+
+Backend를 연결할 때는 다음 순서로 합니다.
+
+1. `terraform/frontend-dev/terraform.tfvars`에 `api_origin_domain`을 scheme과 경로 없이 설정합니다. dev Backend의 도메인은 `terraform/dev`의 output `alb_dns_name`입니다.
+2. `terraform/frontend-dev`를 다시 apply합니다.
+3. [실행 설정](#실행-설정-변경)의 `dataMode`를 `api`로 바꾸고 배포합니다.
 
 ## 실행
 
@@ -85,7 +102,7 @@ gh api "repos/haeinChoe/guardbench-iac/deployments?environment=dev&task=deploy:f
 | `apiBaseUrl` | API 기준 경로. `allowedModes`에 `api`가 있으면 비어 있으면 안 됩니다 |
 | `environment` | 환경 이름 |
 
-네 키가 모두 있어야 하고 다른 키는 둘 수 없습니다. 형식이 틀리면 업로드 전에 배포가 실패합니다. dev는 `dataMode`가 `api`, `allowedModes`가 `["api", "demo"]`입니다.
+네 키가 모두 있어야 하고 다른 키는 둘 수 없습니다. 형식이 틀리면 업로드 전에 배포가 실패합니다. dev는 `dataMode`가 `demo`, `allowedModes`가 `["api", "demo"]`입니다. [Backend를 연결](#backend-연결)하기 전까지 `demo`가 기본입니다.
 
 ## 검증
 

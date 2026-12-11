@@ -86,7 +86,7 @@ describe("smoke", () => {
 
   for (const [name, change] of [
     ["API base URL", { apiBaseUrl: "/api/v2" }],
-    ["allowed modes", { allowedModes: ["api"] }],
+    ["allowed modes", { allowedModes: ["demo"] }],
   ] satisfies [string, Partial<typeof CONFIG>][]) {
     it(`3: fails when the served ${name} differs`, async (t) => {
       const { s3, expected } = await published(t);

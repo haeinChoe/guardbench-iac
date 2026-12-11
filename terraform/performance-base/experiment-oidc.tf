@@ -54,7 +54,7 @@ data "aws_iam_policy_document" "performance_experiment_assume_role" {
 
     principals {
       type        = "Federated"
-      identifiers = [data.terraform_remote_state.shared.outputs.github_oidc_provider_arn]
+      identifiers = [data.terraform_remote_state.github_oidc.outputs.github_oidc_provider_arn]
     }
 
     condition {

@@ -2,28 +2,34 @@
 
 > **Portfolio fork**  
 > 이 저장소는 팀 프로젝트 `GuardBench/guardbench-iac`를 개인 포트폴리오용으로 fork한 저장소입니다.  
-> 서비스의 설계·구현은 팀의 공동 결과물이며, 이 README는 현재 Terraform root 구성과 [ADR 0001](docs/decisions/0001-performance-experiment-platform.md), [ADR 0002](docs/decisions/0002-component-deploy-model.md)를 기준으로 GuardBench MVP의 AWS 인프라 구조와 경계를 설명합니다.
+> 서비스의 설계·구현은 팀의 공동 결과물이며, 이 README는 현재 Terraform root 구성과 [ADR 0001](docs/decisions/0001-performance-experiment-platform.md), [ADR 0002](docs/decisions/0002-component-deploy-model.md), [ADR 0003](docs/decisions/0003-frontend-infra-root.md)을 기준으로 GuardBench MVP의 AWS 인프라 구조와 경계를 설명합니다.
 
-GuardBench IaC는 **Frontend, Backend API/Worker, 비동기 메시징, 데이터베이스, AI 평가 경로와 성능 실험 환경을 네 개의 독립 Terraform root로 선언한 AWS 인프라 저장소**입니다.
+GuardBench IaC는 **Frontend, Backend API/Worker, 비동기 메시징, 데이터베이스, AI 평가 경로와 성능 실험 환경을 여섯 개의 독립 Terraform root로 선언한 AWS 인프라 저장소**입니다.
 
 ---
 
 ## 전체 구조
 
 ```text
-shared (상시)
+github-oidc (상시)
+ └─ GitHub Actions OIDC Provider
+
+frontend-dev (상시, github-oidc 참조)
+ ├─ CloudFront + S3 Frontend, Frontend 빌드 보관 버킷, 배포 대상 SSM Parameter
+ └─ Frontend 배포 Role
+
+shared (상시, github-oidc 참조)
  ├─ VPC, Public/Private Subnets, IGW, NAT Gateway, VPC Endpoints
  ├─ ECR (app, demo_ai), ECS Cluster, Shared ALB Access Logs Bucket
- └─ GitHub Actions OIDC Provider 및 공통 배포 Role
+ └─ Backend 배포 Role
 
 dev (상시, shared 참조)
- ├─ CloudFront + S3 Frontend, Frontend 빌드 보관 버킷, 배포 대상 SSM Parameter
  ├─ Public ALB → Dev API ECS Service (WORKER_ENABLED=false)
  ├─ Dev Worker ECS Service (WORKER_ENABLED=true) + Auto Scaling
  ├─ Dev RDS, Dev SQS/DLQ, SSM DB Access Host
  └─ Dev SageMaker Classifier Endpoint, CloudWatch/SNS 관측성
 
-performance-base (상시, shared 참조)
+performance-base (상시, shared · github-oidc 참조)
  ├─ Performance RDS (격리 DB), SQS/DLQ
  ├─ Performance Internal ALB + Target Groups
  ├─ CodeBuild Performance Runner (`codebuild/performance-runner.buildspec.yml`)
@@ -102,7 +108,7 @@ Backend ECS task는 private subnet에서 실행됩니다.
 
 ### 4. Frontend는 S3 + CloudFront
 
-정적 Frontend는 S3 제공 버킷에 두고 CloudFront(OAC)를 통해 제공합니다.
+정적 Frontend는 S3 제공 버킷에 두고 CloudFront(OAC)를 통해 제공합니다. 이 자원은 `terraform/frontend-dev`에 있어 Backend 없이 apply하고 배포합니다. CloudFront의 `/api/*`는 `api_origin_domain`을 지정할 때만 Backend로 연결합니다.
 
 배포는 [ADR 0002](docs/decisions/0002-component-deploy-model.md)의 중앙 배포 모델을 따릅니다. Frontend 저장소는 코드, 검증, 배포 신호를 소유하고 AWS 권한을 갖지 않습니다. 이 저장소가 인프라 자원, 배포 상태, 실행 설정, 배포 권한을 소유합니다.
 
@@ -139,10 +145,12 @@ performance-experiment:
 
 ### 6. Terraform Root 분리 및 Dev/Performance 격리
 
-단일 state 충돌과 환경 간 영향 범위를 줄이기 위해 Terraform 구성을 수명주기와 소유권에 따라 4개 root로 분리합니다.
+단일 state 충돌과 환경 간 영향 범위를 줄이기 위해 Terraform 구성을 수명주기와 소유권에 따라 6개 root로 분리합니다.
 
-- **`terraform/shared`**: 네트워크, VPC Endpoint, ECR, ECS Cluster, 공통 ALB Access Logs, GitHub OIDC Provider 및 공통 IAM
-- **`terraform/dev`**: Dev API/Worker ECS, Auto Scaling, Dev RDS, Dev SQS/DLQ, Public ALB, CloudFront+S3, Frontend 빌드 보관 버킷과 배포 대상 SSM Parameter, SSM DB Access Host, Dev SageMaker, Dev 관측성
+- **`terraform/github-oidc`**: 계정당 하나인 GitHub Actions OIDC Provider
+- **`terraform/frontend-dev`**: Frontend 제공·보관 S3, CloudFront, 배포 대상 SSM Parameter, Frontend 배포 Role
+- **`terraform/shared`**: 네트워크, VPC Endpoint, ECR, ECS Cluster, 공통 ALB Access Logs, Backend 공통 IAM
+- **`terraform/dev`**: Dev API/Worker ECS, Auto Scaling, Dev RDS, Dev SQS/DLQ, Public ALB, SSM DB Access Host, Dev SageMaker, Dev 관측성
 - **`terraform/performance-base`**: Performance RDS, Performance SQS/DLQ, Performance Internal ALB, CodeBuild Runner 프로젝트, 성능 결과 S3, 실험 전용 GitHub OIDC Role과 실험 role용 permissions boundary (진입점 job은 `performance-experiment` GitHub environment를 사용해야 하며, 해당 environment의 deployment branch를 `dev`로 제한. 토큰은 진입점 workflow 파일의 `refs/heads/dev` 기준 `job_workflow_ref`와 `repository_id`도 만족해야 함)
 - **`terraform/performance-experiment`**: Performance API/Worker ECS Service·Task Definition, Performance 전용 SageMaker Endpoint, Synthetic Demo AI ECS Service
 
@@ -154,8 +162,10 @@ performance-experiment:
 
 | Root | 주요 리소스 |
 | --- | --- |
-| `terraform/shared` | VPC, Public/Private Subnet, NAT Gateway, VPC Endpoints, ECR (`app`, `demo_ai`), ECS Cluster, ALB Access Logs S3, GitHub OIDC Provider |
-| `terraform/dev` | Public ALB, CloudFront, Frontend 제공·보관 S3, Frontend 배포 SSM Parameter, Dev ECS Services/Task Definitions, Application Auto Scaling, Dev RDS, SSM Access Host, Dev SQS/DLQ, SageMaker Endpoint, CloudWatch/SNS |
+| `terraform/github-oidc` | GitHub OIDC Provider |
+| `terraform/frontend-dev` | CloudFront, Frontend 제공·보관 S3, Frontend 배포 SSM Parameter, Frontend 배포 Role |
+| `terraform/shared` | VPC, Public/Private Subnet, NAT Gateway, VPC Endpoints, ECR (`app`, `demo_ai`), ECS Cluster, ALB Access Logs S3, Backend 배포 Role |
+| `terraform/dev` | Public ALB, Dev ECS Services/Task Definitions, Application Auto Scaling, Dev RDS, SSM Access Host, Dev SQS/DLQ, SageMaker Endpoint, CloudWatch/SNS |
 | `terraform/performance-base` | Performance RDS, Performance SQS/DLQ, Performance Internal ALB, CodeBuild Runner, Performance Results S3, 실험 전용 OIDC Role, 실험 role permissions boundary |
 | `terraform/performance-experiment` | Performance API/Worker ECS Services/Task Definitions, Performance SageMaker Endpoint, Demo AI ECS Service |
 
@@ -181,7 +191,8 @@ guardbench-iac/
 │  ├─ performance-experiment.md
 │  └─ decisions/
 │     ├─ 0001-performance-experiment-platform.md
-│     └─ 0002-component-deploy-model.md
+│     ├─ 0002-component-deploy-model.md
+│     └─ 0003-frontend-infra-root.md
 ├─ scripts/
 │  ├─ frontend-deploy/                     # Frontend 배포 단계별 TypeScript CLI (검증, 빌드, 업로드, smoke, 복구, 정리)
 │  └─ performance/                         # 진입점 단계별 TypeScript CLI (실행 전 확인, CodeBuild, 수집, 결합, 삭제 확인)
@@ -193,6 +204,8 @@ guardbench-iac/
 ├─ tsconfig.json                           # tsc --noEmit 타입 검사
 └─ terraform/
    ├─ README.md
+   ├─ github-oidc/
+   ├─ frontend-dev/
    ├─ shared/
    ├─ dev/
    ├─ performance-base/
@@ -205,7 +218,7 @@ guardbench-iac/
 
 Frontend는 `dev` 병합 후 `workflow_dispatch` API(`ref: dev`)로 이 저장소의 `Deploy Frontend` workflow를 실행해 배포합니다. 수동 실행, 롤백, environment 설정은 [Frontend 배포 실행 안내](docs/frontend-deploy.md)를 따릅니다.
 
-성능 실험 실행 방법은 [성능 실험 실행 안내](docs/performance-experiment.md)를 따릅니다. 아키텍처 결정은 [docs/decisions](docs/decisions/)에 기록합니다. 성능 실험 플랫폼 결정은 [ADR 0001](docs/decisions/0001-performance-experiment-platform.md), 컴포넌트 배포 모델과 Frontend 배포 결정은 [ADR 0002](docs/decisions/0002-component-deploy-model.md)를 따릅니다.
+성능 실험 실행 방법은 [성능 실험 실행 안내](docs/performance-experiment.md)를 따릅니다. 아키텍처 결정은 [docs/decisions](docs/decisions/)에 기록합니다. 성능 실험 플랫폼 결정은 [ADR 0001](docs/decisions/0001-performance-experiment-platform.md), 컴포넌트 배포 모델과 Frontend 배포 결정은 [ADR 0002](docs/decisions/0002-component-deploy-model.md), Frontend 인프라 root 분리는 [ADR 0003](docs/decisions/0003-frontend-infra-root.md)을 따릅니다.
 
 ---
 
@@ -221,9 +234,15 @@ Frontend는 `dev` 병합 후 `workflow_dispatch` API(`ref: dev`)로 이 저장�
 하위 root가 상위 root의 `terraform_remote_state` output을 참조하므로 반드시 아래 순서로 적용합니다.
 
 ```text
-1. terraform/shared
-2. terraform/dev 또는 terraform/performance-base
-3. terraform/performance-experiment
+Frontend
+1. terraform/github-oidc
+2. terraform/frontend-dev
+
+Backend와 성능 환경
+1. terraform/github-oidc
+2. terraform/shared
+3. terraform/dev 또는 terraform/performance-base
+4. terraform/performance-experiment
 ```
 
 각 root 디렉터리에서 다음 절차로 검증·적용합니다.
@@ -252,8 +271,10 @@ terraform apply tfplan
 
 | Root | 주요 Output | 정의 파일 |
 | --- | --- | --- |
-| `terraform/shared` | VPC/Subnet IDs, VPC Endpoint SG/IDs, ECR URLs, ECS Cluster, ALB Access Logs Bucket, OIDC Provider/Role | [terraform/shared/outputs.tf](terraform/shared/outputs.tf) |
-| `terraform/dev` | Frontend CloudFront URL, Public ALB API URL, Dev ECS/Worker, Dev RDS/SQS, SSM Access Host, SageMaker Endpoint, Ops SNS | [terraform/dev/outputs.tf](terraform/dev/outputs.tf) |
+| `terraform/github-oidc` | GitHub OIDC Provider ARN | [terraform/github-oidc/outputs.tf](terraform/github-oidc/outputs.tf) |
+| `terraform/frontend-dev` | Frontend CloudFront URL/Distribution, 제공 버킷, Frontend 배포 Role | [terraform/frontend-dev/outputs.tf](terraform/frontend-dev/outputs.tf) |
+| `terraform/shared` | VPC/Subnet IDs, VPC Endpoint SG/IDs, ECR URLs, ECS Cluster, ALB Access Logs Bucket, Backend 배포 Role | [terraform/shared/outputs.tf](terraform/shared/outputs.tf) |
+| `terraform/dev` | Public ALB API URL, Dev ECS/Worker, Dev RDS/SQS, SSM Access Host, SageMaker Endpoint, Ops SNS | [terraform/dev/outputs.tf](terraform/dev/outputs.tf) |
 | `terraform/performance-base` | Performance RDS Endpoint/Secret, Performance SQS/DLQ, Internal ALB URL/Target Groups, Performance Results Bucket, CodeBuild Project/SG, Experiment OIDC Role | [terraform/performance-base/outputs.tf](terraform/performance-base/outputs.tf) |
 | `terraform/performance-experiment` | `infrastructure_snapshot`, Performance API/Worker ECS·Task Definitions, Performance SageMaker Endpoint, Demo AI Service, Target 연결 정보 | [terraform/performance-experiment/outputs.tf](terraform/performance-experiment/outputs.tf) |
 
