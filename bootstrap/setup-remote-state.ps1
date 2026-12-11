@@ -4,7 +4,7 @@
 # 팀에서 한 번만 실행하면 됩니다.
 # ============================================
 
-$BUCKET_NAME = "guardbench-terraform-state"
+$BUCKET_NAME = "guardbench-terraform-state-apne2"
 $REGION      = "ap-northeast-2"
 
 Write-Host "=== 1/3: S3 버킷 생성 ===" -ForegroundColor Cyan

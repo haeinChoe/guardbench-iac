@@ -3,10 +3,10 @@
 # ============================================
 
 resource "aws_s3_bucket" "frontend" {
-  bucket = "${var.project}-${var.environment}-frontend"
+  bucket = "${var.project}-${var.environment}-frontend-serving"
 
   tags = {
-    Name = "${var.project}-${var.environment}-frontend"
+    Name = "${var.project}-${var.environment}-frontend-serving"
   }
 }
 

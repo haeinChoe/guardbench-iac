@@ -6,7 +6,7 @@ environment = "dev"
 aws_region  = "ap-northeast-2"
 
 # 상위 root state 연결
-remote_state_bucket        = "guardbench-terraform-state"
+remote_state_bucket        = "guardbench-terraform-state-apne2"
 remote_state_region        = "ap-northeast-2"
 shared_state_key           = "shared/terraform.tfstate"
 performance_base_state_key = "performance-base/terraform.tfstate"

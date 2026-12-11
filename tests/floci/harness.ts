@@ -65,7 +65,7 @@ import type { Action, ActionResult, RunState, Workflow } from "../performance/wo
 export const REPO_ROOT = resolve(import.meta.dirname, "../..");
 const FLOCI_IMAGE = "floci/floci:2.4.0@sha256:5ee85db604c4aa74ac76e07ea5cc83086f37bb472bf3dbb97e34019e48efae9c";
 export const REGION = "ap-northeast-2";
-const STATE_BUCKET = "guardbench-terraform-state";
+const STATE_BUCKET = "guardbench-terraform-state-apne2";
 const ROOTS = ["github-oidc", "shared", "performance-base", "performance-experiment"] as const;
 const STATE_KEYS: Record<string, string> = Object.fromEntries(ROOTS.map((root) => [root, `${root}/terraform.tfstate`]));
 const INFRASTRUCTURE_REVISION = "0123456789abcdef0123456789abcdef01234567";
