@@ -1,14 +1,16 @@
 # GuardBench Terraform Runbook
 
-이 디렉터리는 [ADR 0001](../docs/decisions/0001-performance-experiment-platform.md)에 따라 네 개의 독립 Terraform root로 구성됩니다. 각 root는 동일한 S3 remote state bucket(`guardbench-terraform-state`, `ap-northeast-2`, S3 native locking)에서 독립 state 키를 사용합니다.
+이 디렉터리는 [ADR 0001](../docs/decisions/0001-performance-experiment-platform.md)과 [ADR 0003](../docs/decisions/0003-frontend-infra-root.md)에 따라 여섯 개의 독립 Terraform root로 구성됩니다. 각 root는 동일한 S3 remote state bucket(`guardbench-terraform-state`, `ap-northeast-2`, S3 native locking)에서 독립 state 키를 사용합니다.
 
 ## Root 구성 및 의존 관계
 
 | Root | State Key | 참조하는 상위 Root | 소유 리소스 |
 | --- | --- | --- | --- |
-| [`shared/`](shared/) | `shared/terraform.tfstate` | 없음 | VPC, Public/Private Subnets, IGW, NAT Gateway, VPC Endpoints, ECR (`app`, `demo_ai`), ECS Cluster, ALB Access Logs S3, GitHub OIDC Provider 및 공통 배포 Role |
-| [`dev/`](dev/) | `dev/terraform.tfstate` | `shared` | Dev API·Worker ECS Service/Task Definition, Auto Scaling, Dev RDS, Dev SQS/DLQ, Public ALB, CloudFront+S3 Frontend, Frontend 빌드 보관 S3, Frontend 배포 SSM Parameter, SSM DB Access Host, Dev SageMaker Classifier, Dev 관측성(CloudWatch/SNS) |
-| [`performance-base/`](performance-base/) | `performance-base/terraform.tfstate` | `shared` | Performance RDS, Performance SQS/DLQ, Performance Internal ALB 및 Target Groups, CodeBuild Runner, Performance Results S3, 실험 전용 OIDC Role, 실험 role permissions boundary |
+| [`github-oidc/`](github-oidc/) | `github-oidc/terraform.tfstate` | 없음 | GitHub Actions OIDC Provider |
+| [`frontend-dev/`](frontend-dev/) | `frontend-dev/terraform.tfstate` | `github-oidc` | Frontend 제공 S3, CloudFront(OAC, SPA rewrite function), Frontend 빌드 보관 S3, Frontend 배포 SSM Parameter, Frontend 배포 Role과 권한 정책 |
+| [`shared/`](shared/) | `shared/terraform.tfstate` | `github-oidc` | VPC, Public/Private Subnets, IGW, NAT Gateway, VPC Endpoints, ECR (`app`, `demo_ai`), ECS Cluster, ALB Access Logs S3, Backend 배포 Role |
+| [`dev/`](dev/) | `dev/terraform.tfstate` | `shared` | Dev API·Worker ECS Service/Task Definition, Auto Scaling, Dev RDS, Dev SQS/DLQ, Public ALB, SSM DB Access Host, Dev SageMaker Classifier, Dev 관측성(CloudWatch/SNS) |
+| [`performance-base/`](performance-base/) | `performance-base/terraform.tfstate` | `shared`, `github-oidc` | Performance RDS, Performance SQS/DLQ, Performance Internal ALB 및 Target Groups, CodeBuild Runner, Performance Results S3, 실험 전용 OIDC Role, 실험 role permissions boundary |
 | [`performance-experiment/`](performance-experiment/) | `performance-experiment/terraform.tfstate` | `shared`, `performance-base` | Performance API·Worker ECS Service/Task Definition, Performance 전용 SageMaker Classifier Endpoint, Synthetic Demo AI ECS Service |
 
 Cross-root Security Group 규칙은 해당 규칙을 소유한 하위 root(`dev`, `performance-experiment`)에서 standalone `aws_security_group_rule` 리소스로 선언하여 상위 root의 Security Group ID에 연결합니다.
@@ -18,11 +20,15 @@ Cross-root Security Group 규칙은 해당 규칙을 소유한 하위 root(`dev`
 `terraform_remote_state` 의존 관계에 따라 다음 순서로 초기화 및 적용합니다.
 
 ```text
-terraform/shared
-   ├──▶ terraform/dev
-   └──▶ terraform/performance-base
-           └──▶ terraform/performance-experiment
+terraform/github-oidc
+   ├──▶ terraform/frontend-dev
+   └──▶ terraform/shared
+           ├──▶ terraform/dev
+           └──▶ terraform/performance-base   (github-oidc도 참조)
+                   └──▶ terraform/performance-experiment
 ```
+
+Frontend 배포에는 `github-oidc` → `frontend-dev` 두 root만 필요합니다.
 
 1. **사전 확인**
    - Terraform 1.10 이상과 `ap-northeast-2` AWS credential을 준비합니다.
@@ -34,7 +40,7 @@ terraform/shared
 terraform fmt -check -recursive
 
 # 각 root에서 backend 없이 문법·참조 검증
-for root in shared dev performance-base performance-experiment; do
+for root in github-oidc frontend-dev shared dev performance-base performance-experiment; do
   (
     cd "terraform/$root"
     terraform init -backend=false -input=false
@@ -44,7 +50,8 @@ done
 ```
 
 3. **단계별 Plan & Apply**
-   - `shared` → `dev` / `performance-base` → `performance-experiment` 순서로 각 root 디렉터리에서 실행합니다.
+   - Frontend: `github-oidc` → `frontend-dev` 순서로 각 root 디렉터리에서 실행합니다.
+   - Backend와 성능 환경: `github-oidc` → `shared` → `dev` / `performance-base` → `performance-experiment` 순서로 실행합니다.
    - 적용 전 `terraform plan -out=tfplan`으로 의도하지 않은 삭제·교체가 없는지 확인한 뒤에만 `terraform apply tfplan`을 실행합니다.
 
 ```bash
@@ -56,16 +63,32 @@ terraform apply tfplan
 
 ## Root별 주요 운영 경계
 
-### `shared`
+### `github-oidc`
 
-- 계정 공통 네트워크(VPC `10.1.0.0/16`, 2 AZ public/private subnets, NAT Gateway, PrivateLink VPC Endpoints)와 공통 ECS Cluster, ECR repository(`app`, `demo_ai`), ALB Access Logs S3 버킷, GitHub OIDC Provider를 관리합니다.
-- 계정에 이미 `token.actions.githubusercontent.com` OIDC Provider가 존재하면 `github_oidc_provider_arn` 변수로 기존 ARN을 지정해 중복 생성을 피합니다.
-- `frontend_deploy` 및 `backend_github_actions_deploy` IAM Role 신뢰 정책을 소유하며, 실제 리소스 ARN에 대한 권한 정책은 `dev` root가 연결합니다.
+- 계정당 하나인 `token.actions.githubusercontent.com` OIDC Provider를 관리하고 output `github_oidc_provider_arn`으로 내보냅니다. `frontend-dev`, `shared`, `performance-base`가 이 값을 `terraform_remote_state`로 읽습니다.
+- 계정에 이미 이 OIDC Provider가 존재하면 `github_oidc_provider_arn` 변수로 기존 ARN을 지정해 중복 생성을 피합니다.
+
+### `frontend-dev`
+
+- VPC, ALB, `shared`·`dev`의 state를 읽지 않으므로 Backend 없이 apply합니다.
+- **Frontend 배포 자원**([ADR 0002](../docs/decisions/0002-component-deploy-model.md)):
+  - 제공 버킷(`<project>-<environment>-frontend`)은 CloudFront(OAC)로만 공개합니다. versioning을 유지하고, 이전 객체 버전은 `frontend_noncurrent_version_retention_days`(기본 7일) 후 만료하며, 완료되지 않은 multipart 업로드는 7일 후 정리합니다.
+  - 보관 버킷(`<project>-<environment>-frontend-artifacts`)은 sha별 빌드(`frontend/<sha>/dist/`, `frontend/<sha>/build.json`)를 저장하는 비공개 버킷입니다. public access 차단, SSE-S3 암호화, TLS 강제를 적용하고 `frontend/` 객체는 `frontend_artifact_retention_days`(기본 90일) 후 만료합니다.
+  - 배포 대상 값은 SSM Parameter(String) `/<project>/<environment>/frontend/serving-bucket`, `.../artifact-bucket`, `.../distribution-id`, `.../url`에 기록합니다.
+  - 배포 Role 권한은 두 버킷의 목록 조회와 객체 읽기·쓰기·삭제, Frontend distribution의 invalidation 생성·조회, `/<project>/<environment>/frontend/*` Parameter 읽기로 제한합니다.
+  - apply 후 이 저장소의 GitHub Environment `dev`에 변수 `AWS_REGION`과 `FRONTEND_DEPLOY_ROLE_ARN`(`frontend-dev`의 `frontend_deploy_role_arn` output)을 설정합니다.
+  - GitHub 저장소 설정에서 Environment `dev`의 deployment branch를 `dev`로 제한해야 합니다. 배포 workflow는 `workflow_dispatch`를 `ref: dev`로 호출해 실행합니다.
+- `api_origin_domain`(기본 `null`)을 지정하면 CloudFront에 `/api/*` origin과 behavior를 만들어 그 도메인으로 보냅니다. 지정하지 않으면 S3 origin만 둡니다. 연결 절차는 [Frontend 배포 실행 안내](../docs/frontend-deploy.md#backend-연결)를 따릅니다.
 - **Frontend 배포 Role**(`<project>-<environment>-frontend-deploy`, output `frontend_deploy_role_arn`·`frontend_deploy_role_name`)은 다음 조건을 모두 만족하는 GitHub OIDC 토큰만 신뢰합니다([ADR 0002](../docs/decisions/0002-component-deploy-model.md)).
   - `aud` = `sts.amazonaws.com`
   - `sub` = `repo:haeinChoe@280029171/guardbench-iac@1387017401:environment:dev` (`frontend_deploy_github_repository`, `frontend_deploy_github_owner_id`, `frontend_deploy_github_repository_id`로 구성)
   - `repository_id` = `frontend_deploy_github_repository_id` (기본 `1387017401`)
   - `job_workflow_ref` = `haeinChoe/guardbench-iac/<frontend_deploy_workflow_path>@<ref>` (기본 `.github/workflows/deploy-frontend.yml`, ref는 `frontend_deploy_allowed_refs`, 기본 `refs/heads/dev` 하나)
+
+### `shared`
+
+- 계정 공통 네트워크(VPC `10.1.0.0/16`, 2 AZ public/private subnets, NAT Gateway, PrivateLink VPC Endpoints)와 공통 ECS Cluster, ECR repository(`app`, `demo_ai`), ALB Access Logs S3 버킷을 관리합니다.
+- `backend_github_actions_deploy` IAM Role 신뢰 정책을 소유하며, 실제 리소스 ARN에 대한 권한 정책은 `dev` root가 연결합니다.
 
 ### `dev`
 
@@ -74,13 +97,6 @@ terraform apply tfplan
 - Dev RDS와 Dev SQS/DLQ(`visibility_timeout_seconds = 90`, `maxReceiveCount = 5`)는 `performance-base`와 완전히 분리됩니다.
 - Private RDS 접근용 SSM host(`db_access_host_enabled`)는 public IP·SSH inbound 없이 Session Manager port forwarding(`aws ssm start-session --document-name AWS-StartPortForwardingSessionToRemoteHost`)만 허용합니다.
 - `sagemaker_classifier_endpoint_enabled = false`로 설정하면 과금 대상 SageMaker real-time endpoint만 제거하고 model/config/IAM 권한은 유지합니다.
-- **Frontend 배포 자원**([ADR 0002](../docs/decisions/0002-component-deploy-model.md)):
-  - 제공 버킷(`<project>-<environment>-frontend`)은 CloudFront(OAC)로만 공개합니다. versioning을 유지하고, 이전 객체 버전은 `frontend_noncurrent_version_retention_days`(기본 7일) 후 만료하며, 완료되지 않은 multipart 업로드는 7일 후 정리합니다.
-  - 보관 버킷(`<project>-<environment>-frontend-artifacts`)은 sha별 빌드(`frontend/<sha>/dist/`, `frontend/<sha>/build.json`)를 저장하는 비공개 버킷입니다. public access 차단, SSE-S3 암호화, TLS 강제를 적용하고 `frontend/` 객체는 `frontend_artifact_retention_days`(기본 90일) 후 만료합니다.
-  - 배포 대상 값은 SSM Parameter(String) `/<project>/<environment>/frontend/serving-bucket`, `.../artifact-bucket`, `.../distribution-id`, `.../url`에 기록합니다.
-  - 배포 Role 권한은 두 버킷의 목록 조회와 객체 읽기·쓰기·삭제, Frontend distribution의 invalidation 생성·조회, `/<project>/<environment>/frontend/*` Parameter 읽기로 제한합니다.
-  - apply 후 이 저장소의 GitHub Environment `dev`에 변수 `AWS_REGION`과 `FRONTEND_DEPLOY_ROLE_ARN`(`shared`의 `frontend_deploy_role_arn` output)을 설정합니다.
-  - GitHub 저장소 설정에서 Environment `dev`의 deployment branch를 `dev`로 제한해야 합니다. 배포 workflow는 `workflow_dispatch`를 `ref: dev`로 호출해 실행합니다.
 
 ### `performance-base`
 

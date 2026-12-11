@@ -16,7 +16,7 @@ Frontend 배포는 Frontend 저장소의 `deploy.yml`이 `main` push 때 S3 sync
 새 AWS 계정과 fork 기준으로는 이 경로가 동작하지 않는다.
 
 - 배포 대상이 workflow에 고정돼 있다. bucket 이름, 이전 계정의 distribution ID, region이 모두 workflow 안에 있다.
-- 이 저장소 `terraform/shared/github-oidc.tf`의 Frontend 배포 role은 이전 조직 저장소의 `main` 브랜치만 신뢰한다.
+- 이 저장소의 Frontend 배포 role은 이전 조직 저장소의 `main` 브랜치만 신뢰한다.
 - Frontend의 데이터 모드와 API 주소(`VITE_DATA_MODE`, `VITE_API_BASE_URL`)는 빌드 시점 값이다. 환경 설정을 바꾸려면 다시 빌드해야 한다.
 - 배포 로직이 컴포넌트 저장소마다 흩어져 있어서, 이 저장소의 자원이 바뀌면 다른 저장소의 workflow도 함께 고쳐야 한다.
 
@@ -87,8 +87,10 @@ Frontend는 빌드 시점 변수 대신 제공 버킷의 `config.json`을 읽는
 
 | 환경 | `dataMode` | `allowedModes` |
 | --- | --- | --- |
-| dev | `api` | `api`, `demo` |
+| dev | `demo` | `api`, `demo` |
 | 릴리스 | `api` | `api` |
+
+dev의 기본 모드는 Backend를 연결하기 전까지 `demo`이고, 연결할 때 `api`로 바꾼다([ADR 0003](0003-frontend-infra-root.md)).
 
 - 파일이 없거나 형식이 틀리면 오류로 처리한다. 기본값으로 대체하지 않는다.
 - 비밀값을 넣지 않는다. 브라우저에 그대로 공개되는 파일이다.
@@ -119,7 +121,7 @@ Frontend는 빌드 시점 변수 대신 제공 버킷의 `config.json`을 읽는
 
 ### 배포 대상 값
 
-Terraform apply가 제공 버킷, 보관 버킷, CloudFront distribution ID를 SSM Parameter로 기록한다.
+`terraform/frontend-dev`의 apply가 제공 버킷, 보관 버킷, CloudFront distribution ID를 SSM Parameter로 기록한다.
 배포 workflow는 해당 경로의 값만 읽는다. workflow에 자원 식별자를 고정하지 않는다.
 
 ### 배포 기록
@@ -134,13 +136,14 @@ Terraform apply가 제공 버킷, 보관 버킷, CloudFront distribution ID를 S
 - 배포 role은 이 저장소의 GitHub Environment `dev`와 `dev` 브랜치의 배포 workflow 파일만 신뢰한다. GitHub Environment `dev`의 deployment branch도 `dev`로 제한한다.
 - 배포 role 권한은 제공 버킷과 보관 버킷의 객체 읽기·쓰기, 해당 distribution의 invalidation, 해당 SSM 경로 읽기로 제한한다.
 - Frontend 저장소에는 AWS 자격 증명과 OIDC 신뢰 설정을 두지 않는다.
+- 두 버킷, CloudFront, SSM Parameter, 배포 role과 policy는 `terraform/frontend-dev`에 둔다. GitHub OIDC provider는 `terraform/github-oidc`에 둔다([ADR 0003](0003-frontend-infra-root.md)).
 
 ### 제거하는 것
 
 새 경로로 대체하며 호환 경로를 남기지 않는다.
 
 - Frontend 저장소의 `main` push 배포 job과 그 AWS secret 의존
-- 이 저장소의 `frontend_github_actions_deploy` role(신뢰 정책)과 `terraform/dev`의 inline policy
+- 이 저장소의 이전 Frontend 배포 role(신뢰 정책)과 inline policy
 
 ### dev와 릴리스의 분리
 
@@ -200,7 +203,7 @@ Terraform apply가 제공 버킷, 보관 버킷, CloudFront distribution ID를 S
 
 ## Validation
 
-- `terraform/shared`, `terraform/dev`의 `terraform fmt -check`와 `terraform validate`가 통과한다.
+- `terraform/github-oidc`, `terraform/frontend-dev`의 `terraform fmt -check`와 `terraform validate`가 통과한다.
 - 배포 role 신뢰 정책이 이 저장소의 `environment:dev`만 허용하고, 권한이 두 버킷, 해당 distribution, 해당 SSM 경로로 제한된다.
 - 수동 실행으로 dev 배포 → smoke check 통과 → 이전 sha로 롤백이 한 번 통과한다.
 - 업로드를 중간에 실패시켜도 기존 사이트가 그대로 응답한다.
@@ -210,5 +213,6 @@ Terraform apply가 제공 버킷, 보관 버킷, CloudFront distribution ID를 S
 
 ## 변경 이력
 
+- 2026-12-11 (#38): Frontend 배포 자원의 위치를 `terraform/frontend-dev`와 `terraform/github-oidc`로 바꾸고, dev의 기본 모드를 `demo`로 바꿨다. Frontend를 Backend 없이 apply하고 배포하기 위해서다([ADR 0003](0003-frontend-infra-root.md)). 배포 흐름, 자원 이름, SSM 경로, role의 신뢰 조건과 권한 범위는 그대로다.
 - 2026-12-11 (#32): `config.json`에 `allowedModes`를 추가했다. 환경은 기본·허용 모드만 정하고, 허용 범위 안의 전환은 Frontend 사용자가 한다. 모드 전환마다 설정 PR과 배포가 필요하지 않게 하고, 릴리스 환경은 설정으로 demo를 막는다.
 - 2026-12-10 (#30): 배포 트리거를 `repository_dispatch`에서 `workflow_dispatch`(ref `dev`)로 바꿨다. `repository_dispatch`는 기본 브랜치(`main`) workflow로만 실행되어 dev 환경 배포가 릴리스 버전에 묶였다. dev와 릴리스의 분리를 명시하고, 배포 role은 `dev` 브랜치 workflow만 신뢰한다.
