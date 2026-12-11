@@ -1,0 +1,9 @@
+# 실제 사용 시 terraform.tfvars로 복사 후 값을 입력하세요.
+# cp terraform.tfvars.example terraform.tfvars
+
+project     = "guardbench"
+environment = "dev"
+aws_region  = "ap-northeast-2"
+
+# 계정에 GitHub Actions OIDC provider가 이미 있다면 ARN을 설정해 중복 생성을 피합니다.
+# github_oidc_provider_arn = "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"
