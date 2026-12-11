@@ -1,0 +1,6 @@
+{
+  "dataMode": "demo",
+  "allowedModes": ["api", "demo"],
+  "apiBaseUrl": "/api/v1",
+  "environment": "dev"
+}

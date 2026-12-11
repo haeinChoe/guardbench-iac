@@ -1,0 +1,184 @@
+name: Deploy Frontend
+
+# Deploys one Frontend commit to dev (docs/decisions/0002-component-deploy-model.md). The
+# Frontend repository starts a run through the workflow_dispatch API with ref dev after a merge
+# to its dev branch; a manual run deploys or rolls back to any commit of that history. The dev
+# environment is deployed only by this repository's workflow on its dev branch.
+#
+# The GitHub environment `dev` provides AWS_REGION and FRONTEND_DEPLOY_ROLE_ARN. Every other
+# AWS identifier is read from SSM Parameter Store.
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Frontend commit SHA (40 lowercase hex characters) in the history of its dev branch
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# One deploy at a time; a running deploy is never cancelled. Only one run can wait per group: a
+# newer waiting run replaces the older waiting run.
+concurrency:
+  group: deploy-frontend-dev
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  deploy:
+    name: Deploy Frontend to dev
+    runs-on: ubuntu-latest
+    environment: dev
+    timeout-minutes: 60
+    permissions:
+      id-token: write
+      contents: read
+      deployments: write
+    env:
+      FRONTEND_SHA: ${{ inputs.sha }}
+      CONFIG_PATH: deploy/frontend/dev.config.json
+      PARAMETER_PREFIX: /guardbench/dev/frontend
+    steps:
+      - name: Require the dev branch
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/dev" ]; then
+            echo "::error::The dev environment is deployed from refs/heads/dev only (got $GITHUB_REF)."
+            exit 1
+          fi
+
+      - name: Check out this repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Install script dependencies
+        run: |
+          npm ci --omit=dev
+          mkdir -p "$RUNNER_TEMP/frontend-deploy"
+          echo "WORK_DIR=$RUNNER_TEMP/frontend-deploy" >> "$GITHUB_ENV"
+
+      - name: Verify the Frontend commit
+        id: verify
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/frontend-deploy/verify-sha.ts --sha "$FRONTEND_SHA"
+
+      - name: Create the deployment record
+        id: deployment
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/frontend-deploy/deployment.ts create --sha "$FRONTEND_SHA" --ref "$GITHUB_SHA"
+
+      - name: Check out the Frontend commit
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: haeinChoe/guardbench-frontend
+          ref: ${{ env.FRONTEND_SHA }}
+          path: frontend-source
+          persist-credentials: false
+
+      - name: Set up the Node.js version the Frontend pins
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: frontend-source/.node-version
+
+      - name: Remember where the Frontend Node.js is
+        run: echo "FRONTEND_NODE_BIN=$(dirname "$(command -v node)")" >> "$GITHUB_ENV"
+
+      - name: Switch back to the script Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@e3dd6a429d7300a6a4c196c26e071d42e0343502 # v4.0.2
+        with:
+          role-to-assume: ${{ vars.FRONTEND_DEPLOY_ROLE_ARN }}
+          role-session-name: frontend-deploy-${{ github.run_id }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Read the deploy targets
+        id: targets
+        run: |
+          node scripts/frontend-deploy/targets.ts \
+            --parameter-prefix "$PARAMETER_PREFIX" \
+            --output "$WORK_DIR/targets.json"
+
+      - name: Build or reuse the stored build
+        id: build
+        timeout-minutes: 15
+        run: |
+          node scripts/frontend-deploy/build-or-reuse.ts \
+            --sha "$FRONTEND_SHA" \
+            --targets "$WORK_DIR/targets.json" \
+            --source frontend-source \
+            --node-bin "$FRONTEND_NODE_BIN" \
+            --output "$WORK_DIR/build-result.json"
+
+      - name: Publish
+        id: publish
+        timeout-minutes: 15
+        run: |
+          node scripts/frontend-deploy/publish.ts \
+            --sha "$FRONTEND_SHA" \
+            --targets "$WORK_DIR/targets.json" \
+            --config "$CONFIG_PATH" \
+            --state-output "$WORK_DIR/publish-state.json"
+
+      - name: Smoke check
+        id: smoke
+        timeout-minutes: 5
+        run: |
+          node scripts/frontend-deploy/smoke.ts \
+            --targets "$WORK_DIR/targets.json" \
+            --build "$WORK_DIR/build-result.json" \
+            --config "$CONFIG_PATH" \
+            --output "$WORK_DIR/smoke.json"
+
+      # Whenever publish ran and the smoke check did not pass: a failed or cancelled publish too.
+      - name: Restore the previous version
+        id: restore
+        if: always() && steps.publish.outcome != 'skipped' && steps.smoke.outcome != 'success'
+        timeout-minutes: 15
+        run: |
+          node scripts/frontend-deploy/restore.ts \
+            --state "$WORK_DIR/publish-state.json" \
+            --targets "$WORK_DIR/targets.json" \
+            --config "$CONFIG_PATH" \
+            --output "$WORK_DIR/restore.json"
+
+      - name: Delete assets no retained version uses
+        id: prune
+        if: steps.smoke.outcome == 'success'
+        timeout-minutes: 5
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          node scripts/frontend-deploy/prune.ts \
+            --sha "$FRONTEND_SHA" \
+            --targets "$WORK_DIR/targets.json"
+
+      # The record says whether this commit went live: a failed cleanup does not undo that.
+      - name: Record the deployment result
+        if: always() && steps.deployment.outcome == 'success'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          DEPLOYMENT_ID: ${{ steps.deployment.outputs.id }}
+          DEPLOYMENT_STATE: ${{ steps.smoke.outcome == 'success' && 'success' || 'failure' }}
+        run: node scripts/frontend-deploy/deployment.ts finish --id "$DEPLOYMENT_ID" --state "$DEPLOYMENT_STATE"
+
+      # The summary script needs the checkout, which a run stopped before verification lacks.
+      - name: Show the summary
+        if: always() && steps.verify.outcome != 'skipped'
+        run: node scripts/frontend-deploy/summary.ts --sha "$FRONTEND_SHA" --work-dir "$WORK_DIR"
