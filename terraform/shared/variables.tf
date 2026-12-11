@@ -19,7 +19,7 @@ variable "aws_region" {
 variable "remote_state_bucket" {
   description = "S3 bucket storing Terraform remote state files"
   type        = string
-  default     = "guardbench-terraform-state"
+  default     = "guardbench-terraform-state-apne2"
 }
 
 variable "remote_state_region" {
