@@ -9,15 +9,15 @@ import { extname } from "node:path";
 
 import { assertSha, githubApi, setOutput } from "../deploy/common.ts";
 import type { GitHubApi } from "../deploy/common.ts";
+import { COMPONENTS, DEPLOY_ENVIRONMENT } from "../deploy/deployment.ts";
 import { describeError, isObject, readJson, sleep, withUsageErrors } from "../performance/common.ts";
 
-export { assertSha, githubApi, setOutput };
+export { assertSha, DEPLOY_ENVIRONMENT, githubApi, setOutput };
 export type { GitHubApi };
 
 export const FRONTEND_REPOSITORY = "haeinChoe/guardbench-frontend";
 export const FRONTEND_BRANCH = "dev";
-export const DEPLOY_ENVIRONMENT = "dev";
-export const DEPLOY_TASK = "deploy:frontend";
+export const DEPLOY_TASK = COMPONENTS.frontend.task;
 
 export const INDEX_KEY = "index.html";
 export const CONFIG_KEY = "config.json";
