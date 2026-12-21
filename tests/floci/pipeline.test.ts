@@ -8,8 +8,23 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
 
-import { Environment, EXPERIMENT_POLICIES, MANAGED_POLICY_LIMIT, PRESET } from "./harness.ts";
-import type { PipelineResult } from "./harness.ts";
+import { Environment, EXPERIMENT_POLICIES, MANAGED_POLICY_LIMIT, PRESET, REPO_ROOT } from "./harness.ts";
+import type { PipelineResult, TaskContainerEnv } from "./harness.ts";
+
+interface BackendEnvironmentMap {
+  environment: { name: string; roles?: string[] }[];
+  secrets: { name: string; roles?: string[] }[];
+}
+
+function expectedRoleNames(role: "api" | "worker"): { environment: string[]; secrets: string[] } {
+  const map = JSON.parse(readFileSync(join(REPO_ROOT, "deploy/backend/environment.json"), "utf-8")) as BackendEnvironmentMap;
+  const forRole = <T extends { name: string; roles?: string[] }>(items: T[]) =>
+    items.filter((item) => !item.roles || item.roles.includes(role)).map((item) => item.name);
+  return {
+    environment: [...forRole(map.environment), "SPRING_APPLICATION_JSON"].sort(),
+    secrets: forRole(map.secrets).sort(),
+  };
+}
 
 const skip = process.env.FLOCI_PIPELINE === "1" ? false : "set FLOCI_PIPELINE=1 to run the Floci pipeline test (needs Docker)";
 const TIMEOUT = 20 * 60 * 1000;
@@ -87,6 +102,18 @@ describe("Floci pipeline", { skip }, () => {
     assert.equal(result.final?.infrastructure.status, "PASS");
     assert.equal(result.steps.combine, 0);
     assert.equal(result.steps.gate, 0, "the run passes only when the verdict is PASS and destroy was verified");
+    const taskDefinitions = result.taskDefinitions;
+    assert.ok(taskDefinitions, "task definitions must be captured before destroy");
+    for (const [role, workerEnabled] of [
+      ["api", "false"],
+      ["worker", "true"],
+    ] as const) {
+      const expected = expectedRoleNames(role);
+      const actual: TaskContainerEnv = taskDefinitions[role];
+      assert.deepEqual(Object.keys(actual.environment).sort(), expected.environment, `${role} environment names`);
+      assert.equal(actual.environment.WORKER_ENABLED, workerEnabled, `${role} WORKER_ENABLED`);
+      assert.deepEqual(Object.keys(actual.secrets).sort(), expected.secrets, `${role} secret names`);
+    }
     assertHas(await recordedKeys(result), ["final.json", "summary.md", "snapshot.json"]);
     await assertDestroyed(result);
   });

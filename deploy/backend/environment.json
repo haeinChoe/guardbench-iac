@@ -1,0 +1,20 @@
+{
+  "environment": [
+    { "name": "SERVER_PORT", "from": "container_port" },
+    { "name": "SPRING_DOCKER_COMPOSE_ENABLED", "value": "false" },
+    { "name": "AWS_REGION", "from": "aws_region" },
+    { "name": "SAGEMAKER_CLASSIFIER_ENDPOINT_NAME", "from": "classifier_endpoint_name" },
+    { "name": "SPRING_TASK_SCHEDULING_POOL_SIZE", "value": "4" },
+    { "name": "SQS_ENABLED", "value": "true" },
+    { "name": "WORKER_ENABLED", "byRole": { "api": "false", "worker": "true" } },
+    { "name": "GUARDBENCH_WORKER_WORK_ITEMS_CONCURRENCY", "from": "work_items_concurrency", "roles": ["worker"] },
+    { "name": "SPRING_DATASOURCE_URL", "from": "datasource_url" },
+    { "name": "GUARDBENCH_SQS_QUEUE_URLS_RESOLVE", "from": "queue_url_resolve" },
+    { "name": "GUARDBENCH_SQS_QUEUE_URLS_WORK_ITEMS", "from": "queue_url_work_items" },
+    { "name": "GUARDBENCH_SQS_QUEUE_URLS_RUN_FINALIZE", "from": "queue_url_run_finalize" }
+  ],
+  "secrets": [
+    { "name": "SPRING_DATASOURCE_USERNAME", "from": "database_secret_arn", "jsonKey": "username" },
+    { "name": "SPRING_DATASOURCE_PASSWORD", "from": "database_secret_arn", "jsonKey": "password" }
+  ]
+}
