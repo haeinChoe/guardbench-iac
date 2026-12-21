@@ -127,9 +127,9 @@ Frontend 배포 IAM Role (guardbench-dev-frontend-deploy)
 
 ### 5. Terraform과 Application 배포 책임을 분리
 
-Dev 환경에서는 Terraform이 서비스 틀(초기 0개, 최소 task definition)과 배포 대상 SSM Parameter만 관리하고, 이후 `task_definition`과 `desired_count` 변경을 무시합니다. 앱 실행 설정 조립과 실제 배포는 [ADR 0004](docs/decisions/0004-backend-deploy.md)에 따라 이후 추가할 중앙 배포 workflow가 맡습니다.
+Dev 환경에서는 Terraform이 서비스 틀(초기 0개, 최소 task definition)과 배포 대상 SSM Parameter만 관리하고, 이후 `task_definition`과 `desired_count` 변경을 무시합니다. 앱 실행 설정 조립과 실제 배포는 [ADR 0004](docs/decisions/0004-backend-deploy.md)에 따라 `Deploy Backend` workflow가 맡습니다([실행 안내](docs/backend-deploy.md)).
 
-Backend AWS 권한은 이 저장소의 workflow만 가지며, 하는 일에 따라 role 두 개로 나눕니다. 이미지 role(`guardbench-dev-backend-image`, `terraform/shared`)은 Backend ECR 저장소에 이미지를 확인·업로드하고, 배포 role(`guardbench-dev-backend-deploy`, `terraform/dev`)은 SSM 값 읽기, 이미지 확인, task definition 등록, 두 서비스 변경만 합니다. 두 role 모두 이 저장소의 GitHub Environment `dev`와 `dev` 브랜치의 지정한 workflow 파일만 신뢰합니다(`build-backend-image.yml`, 이후 PR에서 추가할 `deploy-backend.yml`). Environment `dev`에는 변수 `BACKEND_IMAGE_ROLE_ARN`, `BACKEND_DEPLOY_ROLE_ARN`을 설정합니다. 자세한 조건은 [Terraform runbook](terraform/README.md)을 따릅니다.
+Backend AWS 권한은 이 저장소의 workflow만 가지며, 하는 일에 따라 role 두 개로 나눕니다. 이미지 role(`guardbench-dev-backend-image`, `terraform/shared`)은 Backend ECR 저장소에 이미지를 확인·업로드하고, 배포 role(`guardbench-dev-backend-deploy`, `terraform/dev`)은 SSM 값 읽기, 이미지 확인, task definition 등록, 두 서비스 변경만 합니다. 두 role 모두 이 저장소의 GitHub Environment `dev`와 `dev` 브랜치의 지정한 workflow 파일만 신뢰합니다(`build-backend-image.yml`, `deploy-backend.yml`). Environment `dev`에는 변수 `BACKEND_IMAGE_ROLE_ARN`, `BACKEND_DEPLOY_ROLE_ARN`을 설정합니다. 자세한 조건은 [Terraform runbook](terraform/README.md)을 따릅니다.
 
 ```text
 dev:
