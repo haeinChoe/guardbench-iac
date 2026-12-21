@@ -9,7 +9,7 @@
 | [`github-oidc/`](github-oidc/) | `github-oidc/terraform.tfstate` | 없음 | GitHub Actions OIDC Provider |
 | [`frontend-dev/`](frontend-dev/) | `frontend-dev/terraform.tfstate` | `github-oidc` | Frontend 제공 S3, CloudFront(OAC, SPA rewrite function), Frontend 빌드 보관 S3, Frontend 배포 SSM Parameter, Frontend 배포 Role과 권한 정책 |
 | [`shared/`](shared/) | `shared/terraform.tfstate` | `github-oidc` | VPC, Public/Private Subnets, IGW, NAT Gateway, VPC Endpoints, ECR (`app`, `demo_ai`), ECS Cluster, ALB Access Logs S3, Backend 배포 Role |
-| [`dev/`](dev/) | `dev/terraform.tfstate` | `shared` | Dev API·Worker ECS Service/Task Definition, Auto Scaling, Dev RDS, Dev SQS/DLQ, Public ALB, SSM DB Access Host, Dev SageMaker Classifier, Dev 관측성(CloudWatch/SNS) |
+| [`dev/`](dev/) | `dev/terraform.tfstate` | `shared` | Dev API·Worker ECS Service(초기 0개)·최소 Task Definition, Auto Scaling, Backend 배포 SSM Parameter, Dev RDS, Dev SQS/DLQ, Public ALB, SSM DB Access Host, Dev SageMaker Classifier, Dev 관측성(CloudWatch/SNS) |
 | [`performance-base/`](performance-base/) | `performance-base/terraform.tfstate` | `shared`, `github-oidc` | Performance RDS, Performance SQS/DLQ, Performance Internal ALB 및 Target Groups, CodeBuild Runner, Performance Results S3, 실험 전용 OIDC Role, 실험 role permissions boundary |
 | [`performance-experiment/`](performance-experiment/) | `performance-experiment/terraform.tfstate` | `shared`, `performance-base` | Performance API·Worker ECS Service/Task Definition, Performance 전용 SageMaker Classifier Endpoint, Synthetic Demo AI ECS Service |
 
@@ -93,8 +93,11 @@ terraform apply tfplan
 
 ### `dev`
 
-- `guardbench-dev-app` API Service(`WORKER_ENABLED=false`)와 `guardbench-dev-worker` Worker Service(`WORKER_ENABLED=true`, Application Auto Scaling 2~4 task, `GUARDBENCH_WORKER_WORK_ITEMS_CONCURRENCY=8`)를 관리합니다.
-- Task Definition의 최초 baseline은 Terraform이 생성하며, 이후 application revision 배포는 Backend GitHub Actions가 수행합니다(`lifecycle { ignore_changes = [task_definition] }`).
+- `guardbench-dev-app` API Service와 `guardbench-dev-worker` Worker Service를 `desired_count = 0`으로 만들고, 이후 `task_definition`과 `desired_count` 변경은 무시합니다(`lifecycle { ignore_changes = [task_definition, desired_count] }`). Worker는 Application Auto Scaling(기본 2~4개) 대상으로 연결합니다.
+- 두 Task Definition은 서비스 생성에 필요한 최소 내용(256 CPU, 512 MiB 메모리, `:bootstrap` 이미지, API 포트)만 두며 앱 환경변수·secret·프롬프트는 넣지 않습니다.
+- 배포에 필요한 자원 값은 SSM Parameter(String)로 기록합니다([ADR 0004](../docs/decisions/0004-backend-deploy.md)). 실제 실행 설정 조립과 배포는 이후 추가할 중앙 배포 workflow가 이 값을 읽어 수행합니다.
+  - `/<project>/<environment>/backend/environment/*`: `container_port`, `aws_region`, `classifier_endpoint_name`, `datasource_url`, `queue_url_resolve`, `queue_url_work_items`, `queue_url_run_finalize`, `database_secret_arn`
+  - `/<project>/<environment>/backend/target/*`: `cluster-name`, `api-service-name`, `worker-service-name`, `api-task-family`, `worker-task-family`, `execution-role-arn`, `task-role-arn`, `log-group-name`, `ecr-repository-url`, `worker-min-capacity`
 - Dev RDS와 Dev SQS/DLQ(`visibility_timeout_seconds = 90`, `maxReceiveCount = 5`)는 `performance-base`와 완전히 분리됩니다.
 - Private RDS 접근용 SSM host(`db_access_host_enabled`)는 public IP·SSH inbound 없이 Session Manager port forwarding(`aws ssm start-session --document-name AWS-StartPortForwardingSessionToRemoteHost`)만 허용합니다.
 - `sagemaker_classifier_endpoint_enabled = false`로 설정하면 과금 대상 SageMaker real-time endpoint만 제거하고 model/config/IAM 권한은 유지합니다.
@@ -141,4 +144,4 @@ terraform apply tfplan
 ## 보안 및 Secret 관리 원칙
 
 - RDS 마스터 비밀번호는 AWS Secrets Manager(`manage_master_user_password = true`)로 관리하며 Terraform output이나 Task Definition 평문 환경변수에 노출하지 않습니다.
-- `dev` root는 baseline Task Definition을 생성하고 Backend GitHub Actions가 application revision을 배포합니다. `performance-experiment` root는 `app_image_tag` 변수로 Task Definition을 직접 소유·적용합니다.
+- `dev` root는 최소 Task Definition과 배포 대상 SSM Parameter(DB secret은 ARN만 기록)만 관리합니다. `performance-experiment` root는 `app_image_tag` 변수로 Task Definition을 직접 소유·적용합니다.

@@ -54,11 +54,6 @@ output "dev_worker_max_capacity" {
   value       = var.dev_worker_max_capacity
 }
 
-output "dev_worker_work_items_concurrency" {
-  description = "WorkItems concurrency configured for each development Worker task"
-  value       = var.dev_worker_work_items_concurrency
-}
-
 # ============================================
 # RDS / Access Host Outputs
 # ============================================
@@ -86,7 +81,7 @@ output "db_access_host_private_ip" {
 # SQS / SageMaker / Observability Outputs
 # ============================================
 output "sqs_queue_urls" {
-  description = "Development source queue URLs injected into the app task definition"
+  description = "Development source queue URLs"
   value       = { for name, queue in aws_sqs_queue.source : name => queue.url }
 }
 
@@ -106,7 +101,7 @@ output "sqs_dead_letter_queue_names" {
 }
 
 output "sagemaker_classifier_endpoint_name" {
-  description = "Exact SageMaker endpoint name injected into the dev backend task definition"
+  description = "Exact SageMaker endpoint name for the dev backend classifier"
   value       = local.sagemaker_classifier_endpoint_name
 }
 

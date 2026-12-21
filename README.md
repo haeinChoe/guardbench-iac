@@ -24,8 +24,9 @@ shared (상시, github-oidc 참조)
  └─ Backend 배포 Role
 
 dev (상시, shared 참조)
- ├─ Public ALB → Dev API ECS Service (WORKER_ENABLED=false)
- ├─ Dev Worker ECS Service (WORKER_ENABLED=true) + Auto Scaling
+ ├─ Public ALB → Dev API ECS Service (초기 0개)
+ ├─ Dev Worker ECS Service (초기 0개) + Auto Scaling
+ ├─ Backend 배포 SSM Parameter (environment, target)
  ├─ Dev RDS, Dev SQS/DLQ, SSM DB Access Host
  └─ Dev SageMaker Classifier Endpoint, CloudWatch/SNS 관측성
 
@@ -64,14 +65,9 @@ WORKER_ENABLED=true
 
 API Service는 HTTP 요청 처리에 집중하고 Worker는 SQS work item을 소비합니다.
 
-Worker는 Application Auto Scaling 대상으로 관리되며, `terraform/dev`의 기본 dev capacity는 다음과 같습니다.
+`terraform/dev`는 두 ECS 서비스를 0개로 만들고, 이후 `task_definition`과 `desired_count` 변경을 무시합니다. Worker는 Application Auto Scaling 대상으로 관리되며 기본 범위는 다음과 같습니다.
 
 ```hcl
-backend_service_desired_counts = {
-  app    = 1
-  worker = 2
-}
-
 dev_worker_min_capacity = 2
 dev_worker_max_capacity = 4
 ```
@@ -130,12 +126,11 @@ Frontend 배포 IAM Role (guardbench-dev-frontend-deploy)
 
 ### 5. Terraform과 Application 배포 책임을 분리
 
-Dev 환경에서는 Terraform이 infrastructure configuration과 baseline Task Definition을 관리하고, Backend application image 배포 자체는 Backend GitHub Actions가 담당합니다.
+Dev 환경에서는 Terraform이 서비스 틀(초기 0개, 최소 task definition)과 배포 대상 SSM Parameter만 관리하고, 이후 `task_definition`과 `desired_count` 변경을 무시합니다. 앱 실행 설정 조립과 실제 배포는 [ADR 0004](docs/decisions/0004-backend-deploy.md)에 따라 이후 추가할 중앙 배포 workflow가 맡습니다.
 
 ```text
 dev:
-  Terraform → infrastructure / baseline task definition
-  Backend GitHub Actions → immutable application image → new task definition revision → ECS service deployment
+  Terraform → 서비스 틀(0개, 최소 task definition) + 배포 대상 SSM Parameter
 
 performance-experiment:
   Terraform → experiment preset + app_image_tag 기반 task definition / service rollout → infrastructure_snapshot output
@@ -150,7 +145,7 @@ performance-experiment:
 - **`terraform/github-oidc`**: 계정당 하나인 GitHub Actions OIDC Provider
 - **`terraform/frontend-dev`**: Frontend 제공·보관 S3, CloudFront, 배포 대상 SSM Parameter, Frontend 배포 Role
 - **`terraform/shared`**: 네트워크, VPC Endpoint, ECR, ECS Cluster, 공통 ALB Access Logs, Backend 공통 IAM
-- **`terraform/dev`**: Dev API/Worker ECS, Auto Scaling, Dev RDS, Dev SQS/DLQ, Public ALB, SSM DB Access Host, Dev SageMaker, Dev 관측성
+- **`terraform/dev`**: Dev API/Worker ECS(초기 0개), Auto Scaling, Backend 배포 SSM Parameter, Dev RDS, Dev SQS/DLQ, Public ALB, SSM DB Access Host, Dev SageMaker, Dev 관측성
 - **`terraform/performance-base`**: Performance RDS, Performance SQS/DLQ, Performance Internal ALB, CodeBuild Runner 프로젝트, 성능 결과 S3, 실험 전용 GitHub OIDC Role과 실험 role용 permissions boundary (진입점 job은 `performance-experiment` GitHub environment를 사용해야 하며, 해당 environment의 deployment branch를 `dev`로 제한. 토큰은 진입점 workflow 파일의 `refs/heads/dev` 기준 `job_workflow_ref`와 `repository_id`도 만족해야 함)
 - **`terraform/performance-experiment`**: Performance API/Worker ECS Service·Task Definition, Performance 전용 SageMaker Endpoint, Synthetic Demo AI ECS Service
 
@@ -165,7 +160,7 @@ performance-experiment:
 | `terraform/github-oidc` | GitHub OIDC Provider |
 | `terraform/frontend-dev` | CloudFront, Frontend 제공·보관 S3, Frontend 배포 SSM Parameter, Frontend 배포 Role |
 | `terraform/shared` | VPC, Public/Private Subnet, NAT Gateway, VPC Endpoints, ECR (`app`, `demo_ai`), ECS Cluster, ALB Access Logs S3, Backend 배포 Role |
-| `terraform/dev` | Public ALB, Dev ECS Services/Task Definitions, Application Auto Scaling, Dev RDS, SSM Access Host, Dev SQS/DLQ, SageMaker Endpoint, CloudWatch/SNS |
+| `terraform/dev` | Public ALB, Dev ECS Services(초기 0개)/최소 Task Definitions, Application Auto Scaling, Backend 배포 SSM Parameter, Dev RDS, SSM Access Host, Dev SQS/DLQ, SageMaker Endpoint, CloudWatch/SNS |
 | `terraform/performance-base` | Performance RDS, Performance SQS/DLQ, Performance Internal ALB, CodeBuild Runner, Performance Results S3, 실험 전용 OIDC Role, 실험 role permissions boundary |
 | `terraform/performance-experiment` | Performance API/Worker ECS Services/Task Definitions, Performance SageMaker Endpoint, Demo AI ECS Service |
 
