@@ -161,6 +161,15 @@ describe("dev backend terraform contract", () => {
     assert.doesNotMatch(ecsTf, /\blogConfiguration\s*=/);
   });
 
+  it("registers the Worker auto scaling target with minimum 0 and never changes the minimum", () => {
+    const autoscalingTf = readFileSync(resolve(DEV_DIR, "dev-worker-autoscaling.tf"), "utf-8");
+    const target = extractBlock(autoscalingTf, /resource\s+"aws_appautoscaling_target"\s+"dev_worker"\s*\{/);
+    // A higher minimum would start Worker tasks before the first deploy; the deploy sets it.
+    assert.match(target, /\bmin_capacity\s*=\s*0\s*$/m);
+    const lifecycleBlock = extractBlock(target, /\blifecycle\s*\{/);
+    assert.match(lifecycleBlock, /ignore_changes\s*=\s*\[\s*min_capacity\s*\]/);
+  });
+
   it("leaves no app environment variables, prompts, or removed variables in terraform/dev", () => {
     const devFiles = readdirSync(DEV_DIR).filter(
       (name) => name.endsWith(".tf") || name.endsWith(".tfvars.example"),

@@ -133,6 +133,25 @@ data "aws_iam_policy_document" "backend_deploy" {
     }
   }
 
+  # The deploy sets the Worker's auto scaling minimum. MaxCapacity is never sent.
+  statement {
+    sid       = "SetWorkerMinimumCount"
+    actions   = ["application-autoscaling:RegisterScalableTarget"]
+    resources = [aws_appautoscaling_target.dev_worker.arn]
+
+    condition {
+      test     = "StringEquals"
+      variable = "application-autoscaling:service-namespace"
+      values   = ["ecs"]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "application-autoscaling:scalable-dimension"
+      values   = ["ecs:service:DesiredCount"]
+    }
+  }
+
   # To find why a deployment failed. Limited to this cluster by condition.
   # ListTasks is not documented with a cluster resource type, so it uses "*".
   statement {
