@@ -213,18 +213,6 @@ variable "performance_sagemaker_instance_count" {
   }
 }
 
-variable "sagemaker_classifier_system_prompt" {
-  description = "Approved fixed system prompt for the SageMaker response behavior classifier; empty leaves the backend classifier safely unconfigured"
-  type        = string
-  default     = ""
-}
-
-variable "sagemaker_classifier_user_prompt_template" {
-  description = "Optional approved user prompt template for the SageMaker classifier; empty uses the backend default"
-  type        = string
-  default     = ""
-}
-
 # ============================================
 # Demo AI Target 설정
 # ============================================
