@@ -81,11 +81,18 @@ export function primaryDeployment(service: Service) {
   return service.deployments?.find((deployment) => deployment.status === "PRIMARY");
 }
 
+function hasDeployment(service: Service, revision: string): boolean {
+  return service.deployments?.some((deployment) => deployment.taskDefinition === revision) ?? false;
+}
+
 /**
  * Success only when the PRIMARY deployment is this revision and finished. ECS shows a service
  * it rolled back as stable too, so comparing the revision is what tells the two apart.
+ *
+ * ECS reads are eventually consistent: right after the update they may still show only the old
+ * deployment. `seen` says whether an earlier read showed the new one, so that is not a rollback.
  */
-export function judgeDeploy(revision: string, service: Service): Verdict {
+export function judgeDeploy(revision: string, service: Service, seen: boolean): Verdict {
   const failed = service.deployments?.find(
     (deployment) => deployment.taskDefinition === revision && deployment.rolloutState === "FAILED",
   );
@@ -94,6 +101,9 @@ export function judgeDeploy(revision: string, service: Service): Verdict {
   }
   const primary = primaryDeployment(service);
   if (primary?.taskDefinition !== revision) {
+    if (!seen && !hasDeployment(service, revision)) {
+      return { state: "waiting", message: "ECS does not show the new deployment yet" };
+    }
     return { state: "failed", message: `the primary deployment is ${primary?.taskDefinition ?? "missing"}, not the new revision` };
   }
   const running = service.runningCount ?? 0;
@@ -209,6 +219,8 @@ export async function deploy(argv: string[], deps: Deps): Promise<number> {
     for (const role of DEPLOY_ORDER) {
       state.started.push(role);
       writeJson(args.state, state);
+      // Failed until proven otherwise, so an error while waiting is not reported as "not-started".
+      services[role].result = "failed";
       // A running Worker keeps the count that auto scaling chose; only a stopped one gets the start count.
       const count =
         role === "api" ? input.desiredCounts.api : before.worker.desiredCount === 0 ? input.desiredCounts.worker : undefined;
@@ -221,9 +233,12 @@ export async function deploy(argv: string[], deps: Deps): Promise<number> {
           ...(count === undefined ? {} : { desiredCount: count }),
         }),
       );
-      const verdict = await waitFor(d, cluster, names[role], DEPLOY_TIMEOUT_SECONDS, (service) =>
-        judgeDeploy(revisions[role], service),
-      );
+      let seen = false;
+      const verdict = await waitFor(d, cluster, names[role], DEPLOY_TIMEOUT_SECONDS, (service) => {
+        const current = judgeDeploy(revisions[role], service, seen);
+        seen ||= hasDeployment(service, revisions[role]);
+        return current;
+      });
       if (verdict.state === "done") {
         services[role].result = "succeeded";
         continue;
@@ -252,9 +267,9 @@ export function judgeRestore(before: DeployState["before"][Role], service: Servi
   const desired = service.desiredCount ?? 0;
   if (before.desiredCount === 0) {
     const pending = service.pendingCount ?? 0;
-    return running === 0 && pending === 0
+    return desired === 0 && running === 0 && pending === 0
       ? { state: "done" }
-      : { state: "waiting", message: `running ${running}, pending ${pending}` };
+      : { state: "waiting", message: `desired ${desired}, running ${running}, pending ${pending}` };
   }
   const failed = service.deployments?.find(
     (deployment) => deployment.taskDefinition === before.taskDefinition && deployment.rolloutState === "FAILED",

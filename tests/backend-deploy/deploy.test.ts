@@ -15,7 +15,7 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import type { TestContext } from "node:test";
 
-import { judgeDeploy, main } from "../../scripts/backend-deploy/deploy.ts";
+import { judgeDeploy, judgeRestore, main } from "../../scripts/backend-deploy/deploy.ts";
 import type { Clock, DeployState } from "../../scripts/backend-deploy/deploy.ts";
 import { readJson, writeJson } from "../../scripts/performance/common.ts";
 import { temporaryDirectory } from "../frontend-deploy/fakes.ts";
@@ -46,6 +46,11 @@ class FakeEcs {
   failRegister: string | null = null;
   failRestore = new Set<string>();
   failListTasks = false;
+  /** After an update, this many reads still show the service as it was before. */
+  staleReads = 0;
+  /** Reads fail once this many updates were sent. */
+  failReadsAfterUpdates = Infinity;
+  private stale = new Map<string, { left: number; service: Service }>();
   stopped: any[] = [];
   private revision = 10;
 
@@ -79,7 +84,10 @@ class FakeEcs {
     this.calls.push({ name: command.constructor.name.replace("Command", ""), input });
     if (command instanceof DescribeServicesCommand) {
       const found = input.services.filter((name: string) => this.services.has(name));
-      return { services: found.map((name: string) => this.describe(name)) };
+      if (this.updates().length >= this.failReadsAfterUpdates) {
+        throw new Error("DescribeServices failed");
+      }
+      return { services: found.map((name: string) => this.read(name)) };
     }
     if (command instanceof RegisterTaskDefinitionCommand) {
       if (input.family === this.failRegister) {
@@ -90,6 +98,7 @@ class FakeEcs {
       return { taskDefinition: { taskDefinitionArn: arn } };
     }
     if (command instanceof UpdateServiceCommand) {
+      this.stale.set(input.service, { left: this.staleReads, service: this.describe(input.service) });
       return this.update(input);
     }
     if (command instanceof ListTasksCommand) {
@@ -102,6 +111,15 @@ class FakeEcs {
       return { tasks: this.stopped.filter((task) => input.tasks.includes(task.taskArn)) };
     }
     throw new Error(`unexpected command ${command.constructor.name}`);
+  }
+
+  private read(name: string): Service {
+    const old = this.stale.get(name);
+    if (old && old.left > 0) {
+      old.left -= 1;
+      return old.service;
+    }
+    return this.describe(name);
   }
 
   private describe(name: string): Service {
@@ -276,6 +294,23 @@ describe("deploy", () => {
     assert.deepEqual(result().services.worker.stoppedTasks, []);
   });
 
+  it("waits while ECS still shows only the old deployment right after the update", async (t) => {
+    const { fake, run, result } = setup(t, { api: 1, worker: 3 });
+    fake.staleReads = 2;
+    assert.equal(await run("deploy"), 0);
+    assert.equal(result().result, "success");
+  });
+
+  it("reports a service as failed, not as not started, when reading it fails after the update", async (t) => {
+    const { fake, run, result, state } = setup(t, { api: 1, worker: 3 });
+    fake.failReadsAfterUpdates = 1;
+    assert.equal(await run("deploy"), 1);
+    assert.match(result().message, /DescribeServices failed/);
+    assert.equal(result().services.worker.result, "failed");
+    assert.equal(result().services.api.result, "not-started");
+    assert.deepEqual(state().started, ["worker"]);
+  });
+
   it("fails a deployment that does not finish in 15 minutes", async (t) => {
     const { fake, clock, run, result } = setup(t, { api: 1, worker: 3 });
     fake.outcomes[WORKER] = "stuck";
@@ -363,15 +398,21 @@ describe("judging a deployment", () => {
   });
 
   it("succeeds only for this revision, completed, with every task running", () => {
-    assert.equal(judgeDeploy(revision, service(revision, "COMPLETED", 2, 2)).state, "done");
-    assert.equal(judgeDeploy(revision, service(revision, "IN_PROGRESS", 2, 2)).state, "waiting");
-    assert.equal(judgeDeploy(revision, service(revision, "COMPLETED", 1, 2)).state, "waiting");
-    assert.equal(judgeDeploy(revision, service(revision, "COMPLETED", 0, 0)).state, "waiting");
+    assert.equal(judgeDeploy(revision, service(revision, "COMPLETED", 2, 2), true).state, "done");
+    assert.equal(judgeDeploy(revision, service(revision, "IN_PROGRESS", 2, 2), true).state, "waiting");
+    assert.equal(judgeDeploy(revision, service(revision, "COMPLETED", 1, 2), true).state, "waiting");
+    assert.equal(judgeDeploy(revision, service(revision, "COMPLETED", 0, 0), true).state, "waiting");
   });
 
   it("fails when ECS went back to another revision, which looks stable", () => {
-    assert.equal(judgeDeploy(revision, service("arn:td/app:1", "COMPLETED", 2, 2)).state, "failed");
+    assert.equal(judgeDeploy(revision, service("arn:td/app:1", "COMPLETED", 2, 2), true).state, "failed");
     const failed = service("arn:td/app:1", "COMPLETED", 2, 2, [{ status: "INACTIVE", taskDefinition: revision, rolloutState: "FAILED" }]);
-    assert.equal(judgeDeploy(revision, failed).state, "failed");
+    assert.equal(judgeDeploy(revision, failed, false).state, "failed");
+  });
+
+  it("does not take a service as brought down to zero before its desired count is zero", () => {
+    const before = { taskDefinition: "arn:td/app:1", desiredCount: 0 };
+    assert.equal(judgeRestore(before, service(revision, "IN_PROGRESS", 0, 2)).state, "waiting");
+    assert.equal(judgeRestore(before, service("arn:td/app:1", "COMPLETED", 0, 0)).state, "done");
   });
 });
