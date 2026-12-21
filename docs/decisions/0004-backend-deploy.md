@@ -1,12 +1,12 @@
 # 0004. Backend 중앙 배포
 
-> Status: DRAFT
+> Status: APPROVED
 > Owner: Infrastructure
 > Last reviewed: 2026-12-21
 > Canonical source: GitHub
 > Origin: GitHub Issue #44
 
-- ADR Status: PROPOSED
+- ADR Status: ACCEPTED
 - Decision date: 2026-12-21
 - Related Issue: #44, haeinChoe/guardbench-backend#60
 - Extends: [ADR 0002](0002-component-deploy-model.md)
