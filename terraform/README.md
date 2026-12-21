@@ -8,8 +8,8 @@
 | --- | --- | --- | --- |
 | [`github-oidc/`](github-oidc/) | `github-oidc/terraform.tfstate` | 없음 | GitHub Actions OIDC Provider |
 | [`frontend-dev/`](frontend-dev/) | `frontend-dev/terraform.tfstate` | `github-oidc` | Frontend 제공 S3, CloudFront(OAC, SPA rewrite function), Frontend 빌드 보관 S3, Frontend 배포 SSM Parameter, Frontend 배포 Role과 권한 정책 |
-| [`shared/`](shared/) | `shared/terraform.tfstate` | `github-oidc` | VPC, Public/Private Subnets, IGW, NAT Gateway, VPC Endpoints, ECR (`app`, `demo_ai`), ECS Cluster, ALB Access Logs S3, Backend 배포 Role |
-| [`dev/`](dev/) | `dev/terraform.tfstate` | `shared` | Dev API·Worker ECS Service(초기 0개)·최소 Task Definition, Auto Scaling, Backend 배포 SSM Parameter, Dev RDS, Dev SQS/DLQ, Public ALB, SSM DB Access Host, Dev SageMaker Classifier, Dev 관측성(CloudWatch/SNS) |
+| [`shared/`](shared/) | `shared/terraform.tfstate` | `github-oidc` | VPC, Public/Private Subnets, IGW, NAT Gateway, VPC Endpoints, ECR (`app`, `demo_ai`), ECS Cluster, ALB Access Logs S3, Backend 이미지 Role과 권한 정책 |
+| [`dev/`](dev/) | `dev/terraform.tfstate` | `shared`, `github-oidc` | Dev API·Worker ECS Service(초기 0개)·최소 Task Definition, Auto Scaling, Backend 배포 SSM Parameter, Backend 배포 Role과 권한 정책, Dev RDS, Dev SQS/DLQ, Public ALB, SSM DB Access Host, Dev SageMaker Classifier, Dev 관측성(CloudWatch/SNS) |
 | [`performance-base/`](performance-base/) | `performance-base/terraform.tfstate` | `shared`, `github-oidc` | Performance RDS, Performance SQS/DLQ, Performance Internal ALB 및 Target Groups, CodeBuild Runner, Performance Results S3, 실험 전용 OIDC Role, 실험 role permissions boundary |
 | [`performance-experiment/`](performance-experiment/) | `performance-experiment/terraform.tfstate` | `shared`, `performance-base` | Performance API·Worker ECS Service/Task Definition, Performance 전용 SageMaker Classifier Endpoint, Synthetic Demo AI ECS Service |
 
@@ -23,7 +23,7 @@ Cross-root Security Group 규칙은 해당 규칙을 소유한 하위 root(`dev`
 terraform/github-oidc
    ├──▶ terraform/frontend-dev
    └──▶ terraform/shared
-           ├──▶ terraform/dev
+           ├──▶ terraform/dev   (github-oidc도 참조)
            └──▶ terraform/performance-base   (github-oidc도 참조)
                    └──▶ terraform/performance-experiment
 ```
@@ -89,7 +89,9 @@ terraform apply tfplan
 ### `shared`
 
 - 계정 공통 네트워크(VPC `10.1.0.0/16`, 2 AZ public/private subnets, NAT Gateway, PrivateLink VPC Endpoints)와 공통 ECS Cluster, ECR repository(`app`, `demo_ai`), ALB Access Logs S3 버킷을 관리합니다.
-- `backend_github_actions_deploy` IAM Role 신뢰 정책을 소유하며, 실제 리소스 ARN에 대한 권한 정책은 `dev` root가 연결합니다.
+- **Backend 이미지 Role**(`<project>-<environment>-backend-image`, output `backend_image_role_arn`)은 Backend 앱 ECR 저장소의 이미지 확인·업로드만 할 수 있습니다([ADR 0004](../docs/decisions/0004-backend-deploy.md)). ECS, SSM, IAM 권한과 `demo_ai` 저장소 권한은 없습니다.
+  - 신뢰 조건은 Frontend 배포 Role과 같습니다. `sub`는 `repo:haeinChoe@280029171/guardbench-iac@1387017401:environment:dev`이고, `job_workflow_ref`는 `haeinChoe/guardbench-iac/<backend_image_workflow_path>@<ref>`입니다(기본 `.github/workflows/build-backend-image.yml`, ref는 `backend_image_allowed_refs`, 기본 `refs/heads/dev` 하나). 값은 `backend_image_github_repository`, `backend_image_github_owner_id`, `backend_image_github_repository_id`로 바꿉니다.
+  - 이 workflow 파일은 이후 PR에서 추가합니다. apply 후 이 저장소의 GitHub Environment `dev`에 변수 `BACKEND_IMAGE_ROLE_ARN`(`backend_image_role_arn` output)을 설정합니다.
 
 ### `dev`
 
@@ -98,6 +100,11 @@ terraform apply tfplan
 - 배포에 필요한 자원 값은 SSM Parameter(String)로 기록합니다([ADR 0004](../docs/decisions/0004-backend-deploy.md)). 실제 실행 설정 조립과 배포는 이후 추가할 중앙 배포 workflow가 이 값을 읽어 수행합니다.
   - `/<project>/<environment>/backend/environment/*`: `container_port`, `aws_region`, `classifier_endpoint_name`, `datasource_url`, `queue_url_resolve`, `queue_url_work_items`, `queue_url_run_finalize`, `database_secret_arn`
   - `/<project>/<environment>/backend/target/*`: `cluster-name`, `api-service-name`, `worker-service-name`, `api-task-family`, `worker-task-family`, `execution-role-arn`, `task-role-arn`, `log-group-name`, `ecr-repository-url`, `worker-min-capacity`
+- **Backend 배포 Role**(`<project>-<environment>-backend-deploy`, output `backend_deploy_role_arn`)은 `github-oidc`의 OIDC Provider를 참조하며 이미지 업로드 권한이 없습니다.
+  - 신뢰 조건은 Frontend 배포 Role과 같습니다. `job_workflow_ref`는 `haeinChoe/guardbench-iac/<backend_deploy_workflow_path>@<ref>`입니다(기본 `.github/workflows/deploy-backend.yml`, ref는 `backend_deploy_allowed_refs`, 기본 `refs/heads/dev` 하나). 값은 `backend_deploy_github_repository`, `backend_deploy_github_owner_id`, `backend_deploy_github_repository_id`로 바꿉니다.
+  - 권한은 `/<project>/<environment>/backend/*` Parameter 읽기, 앱 ECR 저장소 이미지 조회(`ecr:DescribeImages`), 두 task definition family 등록과 조회, 두 서비스 조회와 변경, 이 Cluster의 task 조회(실패 원인 확인용), `iam:PassRole`(Task execution role과 앱 task role, `ecs-tasks.amazonaws.com`)로 제한합니다. 비밀값, 로그, Auto Scaling 권한은 없습니다.
+  - `ecs:UpdateService`는 `ecs:task-definition` 조건으로 해당 서비스의 family만 허용합니다. 이 값이 없는 요청은 거부될 수 있으므로, 배포 workflow는 개수만 바꿀 때도 task definition을 함께 지정합니다.
+  - 이 workflow 파일은 이후 PR에서 추가합니다. apply 후 이 저장소의 GitHub Environment `dev`에 변수 `BACKEND_DEPLOY_ROLE_ARN`(`backend_deploy_role_arn` output)을 설정합니다.
 - Dev RDS와 Dev SQS/DLQ(`visibility_timeout_seconds = 90`, `maxReceiveCount = 5`)는 `performance-base`와 완전히 분리됩니다.
 - Private RDS 접근용 SSM host(`db_access_host_enabled`)는 public IP·SSH inbound 없이 Session Manager port forwarding(`aws ssm start-session --document-name AWS-StartPortForwardingSessionToRemoteHost`)만 허용합니다.
 - `sagemaker_classifier_endpoint_enabled = false`로 설정하면 과금 대상 SageMaker real-time endpoint만 제거하고 model/config/IAM 권한은 유지합니다.
