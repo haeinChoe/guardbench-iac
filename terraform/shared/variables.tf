@@ -60,3 +60,63 @@ variable "private_subnet_cidrs" {
   type        = list(string)
   default     = ["10.1.10.0/24", "10.1.20.0/24"]
 }
+
+# ============================================
+# Backend 이미지 Role 신뢰 조건
+# ============================================
+variable "backend_image_github_repository" {
+  description = "GitHub repository (owner/name) allowed to assume the backend image OIDC role"
+  type        = string
+  default     = "haeinChoe/guardbench-iac"
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9-]+/[A-Za-z0-9_.-]+$", var.backend_image_github_repository))
+    error_message = "backend_image_github_repository must be in owner/name form without wildcards."
+  }
+}
+
+variable "backend_image_github_owner_id" {
+  description = "Numeric GitHub ID of the owner of backend_image_github_repository, used in the immutable OIDC sub claim"
+  type        = string
+  default     = "280029171"
+
+  validation {
+    condition     = can(regex("^[0-9]+$", var.backend_image_github_owner_id))
+    error_message = "backend_image_github_owner_id must be a numeric GitHub owner ID."
+  }
+}
+
+variable "backend_image_github_repository_id" {
+  description = "Numeric GitHub ID of backend_image_github_repository, used in the OIDC sub and repository_id claims"
+  type        = string
+  default     = "1387017401"
+
+  validation {
+    condition     = can(regex("^[0-9]+$", var.backend_image_github_repository_id))
+    error_message = "backend_image_github_repository_id must be a numeric GitHub repository ID."
+  }
+}
+
+variable "backend_image_workflow_path" {
+  description = "Path of the backend image workflow file; the OIDC job_workflow_ref claim must be <repository>/<path>@<ref>"
+  type        = string
+  default     = ".github/workflows/build-backend-image.yml"
+
+  validation {
+    condition     = can(regex("^\\.github/workflows/[^/*?\\s]+\\.ya?ml$", var.backend_image_workflow_path))
+    error_message = "backend_image_workflow_path must be a workflow file directly under .github/workflows/."
+  }
+}
+
+variable "backend_image_allowed_refs" {
+  description = "Branch refs of the backend image workflow allowed in the OIDC job_workflow_ref claim; the workflow is started with workflow_dispatch on the dev branch"
+  type        = list(string)
+  default     = ["refs/heads/dev"]
+
+  validation {
+    condition = length(var.backend_image_allowed_refs) > 0 && alltrue([
+      for ref in var.backend_image_allowed_refs : can(regex("^refs/heads/[^*?\\s]+$", ref))
+    ])
+    error_message = "backend_image_allowed_refs must be a non-empty list of branch refs such as refs/heads/dev."
+  }
+}
