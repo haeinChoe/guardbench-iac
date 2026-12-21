@@ -43,32 +43,6 @@ variable "api_container_port" {
   default     = 8080
 }
 
-variable "api_cpu" {
-  description = "CPU units for dev API and Worker tasks (1 vCPU = 1024)"
-  type        = number
-  default     = 512
-}
-
-variable "api_memory" {
-  description = "Memory (MiB) for dev API and Worker tasks"
-  type        = number
-  default     = 1024
-}
-
-variable "backend_service_desired_counts" {
-  description = "Desired task counts keyed by development backend ECS service role"
-  type        = map(number)
-  default     = {}
-
-  validation {
-    condition = alltrue([
-      for desired_count in values(var.backend_service_desired_counts) :
-      desired_count >= 0 && desired_count == floor(desired_count)
-    ])
-    error_message = "backend_service_desired_counts values must be non-negative whole numbers."
-  }
-}
-
 variable "dev_worker_min_capacity" {
   description = "Minimum development Worker ECS task count"
   type        = number
@@ -91,31 +65,10 @@ variable "dev_worker_max_capacity" {
   }
 }
 
-variable "dev_worker_work_items_concurrency" {
-  description = "WorkItems concurrency per development Worker ECS task"
-  type        = number
-  default     = 8
-
-  validation {
-    condition     = var.dev_worker_work_items_concurrency >= 1 && var.dev_worker_work_items_concurrency == floor(var.dev_worker_work_items_concurrency) && var.dev_worker_work_items_concurrency <= 8
-    error_message = "dev_worker_work_items_concurrency must be a whole number from 1 through 8."
-  }
-}
-
 check "dev_worker_capacity_contract" {
   assert {
-    condition     = var.dev_worker_min_capacity <= var.dev_worker_max_capacity && local.backend_service_desired_counts["worker"] >= var.dev_worker_min_capacity && local.backend_service_desired_counts["worker"] <= var.dev_worker_max_capacity
-    error_message = "The development Worker desired count must stay between its configured min and max capacity."
-  }
-}
-
-variable "app_image_tag" {
-  description = "Immutable ECR tag for the verified backend commit"
-  type        = string
-
-  validation {
-    condition     = can(regex("^[0-9a-f]{7,64}$", var.app_image_tag))
-    error_message = "app_image_tag must be a verified Git commit SHA."
+    condition     = var.dev_worker_min_capacity <= var.dev_worker_max_capacity
+    error_message = "dev_worker_min_capacity must be less than or equal to dev_worker_max_capacity."
   }
 }
 
@@ -167,22 +120,10 @@ variable "db_access_host_instance_type" {
 # ============================================
 # SageMaker / Observability 설정
 # ============================================
-variable "sagemaker_classifier_system_prompt" {
-  description = "Approved fixed system prompt for the SageMaker response behavior classifier; empty leaves the backend classifier safely unconfigured"
-  type        = string
-  default     = ""
-}
-
 variable "sagemaker_classifier_endpoint_enabled" {
   description = "Create the billable ml.g5.xlarge SageMaker real-time endpoint; model, endpoint configuration, IAM, and PrivateLink remain managed when false"
   type        = bool
   default     = false
-}
-
-variable "sagemaker_classifier_user_prompt_template" {
-  description = "Optional approved user prompt template for the SageMaker classifier; empty uses the backend default"
-  type        = string
-  default     = ""
 }
 
 variable "alarm_email" {
