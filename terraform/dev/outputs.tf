@@ -142,3 +142,11 @@ output "db_access_security_group_id" {
   description = "Security group ID for the private SSM RDS access host"
   value       = aws_security_group.db_access.id
 }
+
+# ============================================
+# Backend 배포 Role Outputs
+# ============================================
+output "backend_deploy_role_arn" {
+  description = "Role ARN used by the backend deploy workflow via OIDC"
+  value       = aws_iam_role.backend_deploy.arn
+}

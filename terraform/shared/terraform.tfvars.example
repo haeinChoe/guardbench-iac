@@ -10,6 +10,13 @@ remote_state_bucket   = "guardbench-terraform-state-apne2"
 remote_state_region   = "ap-northeast-2"
 github_oidc_state_key = "github-oidc/terraform.tfstate"
 
+# Backend 이미지 role 신뢰 조건 (기본값 사용; 저장소를 옮길 때만 바꿉니다)
+# backend_image_github_repository    = "haeinChoe/guardbench-iac"
+# backend_image_github_owner_id      = "280029171"
+# backend_image_github_repository_id = "1387017401"
+# backend_image_workflow_path        = ".github/workflows/build-backend-image.yml"
+# backend_image_allowed_refs         = ["refs/heads/dev"]
+
 # VPC / 네트워크 (기존 VPC와 CIDR 충돌하지 않도록 설정)
 vpc_cidr             = "10.1.0.0/16"
 # availability_zones = ["ap-northeast-2a", "ap-northeast-2c"]  # 기본값 사용
