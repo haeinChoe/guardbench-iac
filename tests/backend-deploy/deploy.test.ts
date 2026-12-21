@@ -1,6 +1,10 @@
 // Backend deploy and restore against a fake ECS that keeps state. The fake rejects any
 // UpdateService without a task definition (the deploy role's condition), so every test checks that.
+// It also keeps the Worker's auto scaling minimum, like AWS: a minimum above the desired count
+// raises the count, and a request with MaxCapacity is refused (the deploy must never send it).
 
+import { RegisterScalableTargetCommand } from "@aws-sdk/client-application-auto-scaling";
+import type { ApplicationAutoScalingClient } from "@aws-sdk/client-application-auto-scaling";
 import {
   DescribeServicesCommand,
   DescribeTasksCommand,
@@ -25,6 +29,16 @@ const API = "guardbench-dev-app";
 const WORKER = "guardbench-dev-worker";
 const OLD = { api: "arn:td/app:1", worker: "arn:td/worker:1" };
 
+/** The only RegisterScalableTarget request the deploy sends: the minimum, never MaxCapacity. */
+function scalingRequest(minCapacity: number) {
+  return {
+    ServiceNamespace: "ecs",
+    ScalableDimension: "ecs:service:DesiredCount",
+    ResourceId: `service/${CLUSTER}/${WORKER}`,
+    MinCapacity: minCapacity,
+  };
+}
+
 /** What a new revision does in ECS: finishes, is rolled back by the circuit breaker, or never finishes. */
 type Outcome = "ok" | "fail" | "stuck";
 
@@ -45,6 +59,9 @@ class FakeEcs {
   outcomes: Record<string, Outcome> = {};
   failRegister: string | null = null;
   failRestore = new Set<string>();
+  failScaling = false;
+  /** The minimum of the Worker's auto scaling target. */
+  workerMinimum = 0;
   failListTasks = false;
   /** After an update, this many reads still show the service as it was before. */
   staleReads = 0;
@@ -75,8 +92,39 @@ class FakeEcs {
     return { send: (command: unknown) => this.send(command) } as unknown as ECSClient;
   }
 
+  get scalingClient(): ApplicationAutoScalingClient {
+    return { send: (command: unknown) => this.sendScaling(command) } as unknown as ApplicationAutoScalingClient;
+  }
+
   names(...kinds: string[]): string[] {
-    return this.calls.filter((call) => kinds.includes(call.name)).map((call) => `${call.name}:${call.input.service ?? call.input.family ?? ""}`);
+    return this.calls
+      .filter((call) => kinds.includes(call.name))
+      .map((call) => `${call.name}:${call.input.service ?? call.input.family ?? call.input.ResourceId ?? ""}`);
+  }
+
+  private async sendScaling(command: any): Promise<any> {
+    const input = command.input;
+    this.calls.push({ name: command.constructor.name.replace("Command", ""), input });
+    if (!(command instanceof RegisterScalableTargetCommand)) {
+      throw new Error(`unexpected command ${command.constructor.name}`);
+    }
+    if ("MaxCapacity" in input) {
+      throw new Error("RegisterScalableTarget with MaxCapacity is not allowed");
+    }
+    if (input.ServiceNamespace !== "ecs" || input.ScalableDimension !== "ecs:service:DesiredCount" || input.ResourceId !== `service/${CLUSTER}/${WORKER}`) {
+      throw new Error(`unexpected scalable target ${JSON.stringify(input)}`);
+    }
+    if (this.failScaling) {
+      throw new Error("RegisterScalableTarget failed");
+    }
+    this.workerMinimum = input.MinCapacity;
+    // AWS raises the desired count to a higher minimum at once.
+    const service = this.services.get(WORKER) as FakeService;
+    if (service.desiredCount < this.workerMinimum) {
+      service.desiredCount = this.workerMinimum;
+      service.running = this.workerMinimum;
+    }
+    return {};
   }
 
   private async send(command: any): Promise<any> {
@@ -177,6 +225,10 @@ class FakeEcs {
     return { taskDefinition: service.taskDefinition, desired: service.desiredCount, running: service.running };
   }
 
+  scalingCalls() {
+    return this.calls.filter((call) => call.name === "RegisterScalableTarget").map((call) => call.input);
+  }
+
   updates(): { service: string; taskDefinition: string; desiredCount?: number }[] {
     return this.calls.filter((call) => call.name === "UpdateService").map((call) => call.input);
   }
@@ -203,7 +255,7 @@ function setup(t: TestContext, counts: { api: number; worker: number }) {
   });
   const run = (command: "deploy" | "restore") => {
     const args = command === "deploy" ? ["--input", paths.input, "--state", paths.state, "--output", paths.output] : ["--state", paths.state, "--output", paths.output];
-    return main([command, ...args], { ecs: fake.client, clock, log: () => {} });
+    return main([command, ...args], { ecs: fake.client, scaling: fake.scalingClient, clock, log: () => {} });
   };
   const result = () => readJson(paths.output) as any;
   const state = () => readJson(paths.state) as unknown as DeployState;
@@ -231,12 +283,52 @@ describe("deploy", () => {
     assert.equal(result().result, "success");
     assert.equal(result().services.worker.revision, worker.taskDefinition);
     assert.equal(fake.state(API).taskDefinition, api.taskDefinition);
+    // The minimum is sent on every deploy, and it does not change the count a running Worker has.
+    assert.deepEqual(fake.scalingCalls(), [scalingRequest(2)]);
+    assert.equal(fake.workerMinimum, 2);
+    assert.equal(fake.state(WORKER).desired, 3);
   });
 
   it("sends the start count to a Worker that was at zero", async (t) => {
     const { fake, run } = setup(t, { api: 0, worker: 0 });
     assert.equal(await run("deploy"), 0);
     assert.deepEqual(fake.updates().map((update) => update.desiredCount), [2, 1]);
+  });
+
+  it("sets the Worker minimum right after its update, before waiting and before the API", async (t) => {
+    const { fake, run } = setup(t, { api: 0, worker: 0 });
+    assert.equal(await run("deploy"), 0);
+
+    assert.deepEqual(fake.names("UpdateService", "RegisterScalableTarget"), [
+      `UpdateService:${WORKER}`,
+      `RegisterScalableTarget:service/${CLUSTER}/${WORKER}`,
+      `UpdateService:${API}`,
+    ]);
+    const names = fake.calls.map((call) => call.name);
+    const update = names.indexOf("UpdateService");
+    assert.equal(names[update + 1], "RegisterScalableTarget");
+    assert.equal(names[update + 2], "DescribeServices");
+    assert.deepEqual(fake.scalingCalls(), [scalingRequest(2)]);
+    assert.equal(fake.workerMinimum, 2);
+    assert.equal(fake.state(WORKER).desired, 2);
+  });
+
+  it("fails the Worker and does not start the API when the minimum cannot be set", async (t) => {
+    const { fake, run, result, state } = setup(t, { api: 0, worker: 0 });
+    fake.failScaling = true;
+    assert.equal(await run("deploy"), 1);
+
+    assert.match(result().message, /RegisterScalableTarget failed/);
+    assert.equal(result().services.worker.result, "failed");
+    assert.equal(result().services.api.result, "not-started");
+    assert.deepEqual(fake.updates().map((update) => update.service), [WORKER]);
+    assert.deepEqual(state().started, ["worker"]);
+
+    fake.failScaling = false;
+    assert.equal(await run("restore"), 0);
+    assert.equal(result().result, "restored");
+    assert.deepEqual(fake.state(WORKER), { taskDefinition: OLD.worker, desired: 0, running: 0 });
+    assert.equal(fake.workerMinimum, 0);
   });
 
   it("changes nothing when a service is missing or not ACTIVE", async (t) => {
@@ -341,17 +433,52 @@ describe("restore", () => {
     assert.equal((fake.services.get(API) as FakeService).started, apiDeployments, "restoring a recovered service starts no deployment");
     assert.deepEqual(fake.state(WORKER), { taskDefinition: OLD.worker, desired: 3, running: 3 });
     assert.equal(result().result, "restored");
+    // A Worker that was running keeps the minimum the deploy set.
+    assert.deepEqual(fake.scalingCalls(), []);
+    assert.equal(fake.workerMinimum, 2);
   });
 
-  it("takes a first deploy back to zero services", async (t) => {
+  it("takes a first deploy back to zero services and a zero minimum", async (t) => {
     const { fake, run } = setup(t, { api: 0, worker: 0 });
     fake.outcomes[API] = "fail";
     assert.equal(await run("deploy"), 1);
     assert.deepEqual(fake.state(WORKER).desired, 2);
+    assert.equal(fake.workerMinimum, 2);
+    fake.calls.length = 0;
     assert.equal(await run("restore"), 0);
     for (const name of [API, WORKER]) {
       assert.deepEqual(fake.state(name), { taskDefinition: name === API ? OLD.api : OLD.worker, desired: 0, running: 0 });
     }
+    assert.equal(fake.workerMinimum, 0);
+    // The minimum goes back to 0 only after the Worker was set to zero.
+    assert.deepEqual(fake.names("UpdateService", "RegisterScalableTarget"), [
+      `UpdateService:${API}`,
+      `UpdateService:${WORKER}`,
+      `RegisterScalableTarget:service/${CLUSTER}/${WORKER}`,
+    ]);
+    assert.deepEqual(fake.scalingCalls(), [scalingRequest(0)]);
+  });
+
+  it("takes a failed first Worker back to zero services and a zero minimum", async (t) => {
+    const { fake, run, result } = setup(t, { api: 0, worker: 0 });
+    fake.outcomes[WORKER] = "fail";
+    assert.equal(await run("deploy"), 1);
+    assert.equal(result().services.api.result, "not-started");
+    assert.equal(fake.workerMinimum, 2);
+    assert.equal(await run("restore"), 0);
+    assert.deepEqual(fake.state(WORKER), { taskDefinition: OLD.worker, desired: 0, running: 0 });
+    assert.equal(fake.workerMinimum, 0);
+  });
+
+  it("reports a failed minimum reset as the failure of the Worker and still restores the API", async (t) => {
+    const { fake, run, result } = setup(t, { api: 0, worker: 0 });
+    fake.outcomes[API] = "fail";
+    assert.equal(await run("deploy"), 1);
+    fake.failScaling = true;
+    assert.equal(await run("restore"), 1);
+    assert.equal(result().services.api.result, "succeeded");
+    assert.equal(result().services.worker.result, "failed");
+    assert.match(result().services.worker.message, /RegisterScalableTarget failed/);
   });
 
   it("brings back the Worker after a cancel right after its start was recorded", async (t) => {

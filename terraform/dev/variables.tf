@@ -50,7 +50,7 @@ variable "api_container_port" {
 }
 
 variable "dev_worker_min_capacity" {
-  description = "Minimum development Worker ECS task count"
+  description = "Worker task count the deploy sets as the auto scaling minimum (also the start count); Terraform registers the target with 0"
   type        = number
   default     = 2
 

@@ -14,6 +14,7 @@
     "test:floci:backend": "FLOCI_PIPELINE=1 node --test --test-concurrency=1 tests/floci/backend-deploy.test.ts"
   },
   "dependencies": {
+    "@aws-sdk/client-application-auto-scaling": "3.1160.0",
     "@aws-sdk/client-cloudfront": "3.1160.0",
     "@aws-sdk/client-cloudwatch": "3.1160.0",
     "@aws-sdk/client-cloudwatch-logs": "3.1160.0",

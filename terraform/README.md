@@ -95,15 +95,15 @@ terraform apply tfplan
 
 ### `dev`
 
-- `guardbench-dev-app` API Service와 `guardbench-dev-worker` Worker Service를 `desired_count = 0`으로 만들고, 이후 `task_definition`과 `desired_count` 변경은 무시합니다(`lifecycle { ignore_changes = [task_definition, desired_count] }`). Worker는 Application Auto Scaling(기본 2~4개) 대상으로 연결합니다.
+- `guardbench-dev-app` API Service와 `guardbench-dev-worker` Worker Service를 `desired_count = 0`으로 만들고, 이후 `task_definition`과 `desired_count` 변경은 무시합니다(`lifecycle { ignore_changes = [task_definition, desired_count] }`). Worker는 Application Auto Scaling(최대 4개) 대상으로 연결합니다. 최소 개수는 0으로 등록하고 이후 바꾸지 않습니다(`ignore_changes = [min_capacity]`). 높은 최소 개수로 등록하면 이미지가 없는 Worker가 바로 올라오기 때문입니다. 배포가 Worker를 올린 직후 SSM `worker-min-capacity`(`dev_worker_min_capacity`, 기본 2)로 최소 개수를 맞춥니다.
 - 두 Task Definition은 서비스 생성에 필요한 최소 내용(256 CPU, 512 MiB 메모리, `:bootstrap` 이미지, API 포트)만 두며 앱 환경변수·secret·프롬프트는 넣지 않습니다.
 - 배포에 필요한 자원 값은 SSM Parameter(String)로 기록합니다([ADR 0004](../docs/decisions/0004-backend-deploy.md)). 실제 실행 설정 조립과 배포는 `Deploy Backend` workflow가 이 값을 읽어 수행합니다.
   - `/<project>/<environment>/backend/environment/*`: `container_port`, `aws_region`, `classifier_endpoint_name`, `datasource_url`, `queue_url_resolve`, `queue_url_work_items`, `queue_url_run_finalize`, `database_secret_arn`
   - `/<project>/<environment>/backend/target/*`: `cluster-name`, `api-service-name`, `worker-service-name`, `api-task-family`, `worker-task-family`, `execution-role-arn`, `task-role-arn`, `log-group-name`, `ecr-repository-url`, `worker-min-capacity`
 - **Backend 배포 Role**(`<project>-<environment>-backend-deploy`, output `backend_deploy_role_arn`)은 `github-oidc`의 OIDC Provider를 참조하며 이미지 업로드 권한이 없습니다.
   - 신뢰 조건은 Frontend 배포 Role과 같습니다. `job_workflow_ref`는 `haeinChoe/guardbench-iac/<backend_deploy_workflow_path>@<ref>`입니다(기본 `.github/workflows/deploy-backend.yml`, ref는 `backend_deploy_allowed_refs`, 기본 `refs/heads/dev` 하나). 값은 `backend_deploy_github_repository`, `backend_deploy_github_owner_id`, `backend_deploy_github_repository_id`로 바꿉니다.
-  - 권한은 `/<project>/<environment>/backend/*` Parameter 읽기, 앱 ECR 저장소 이미지 조회(`ecr:DescribeImages`), 두 task definition family 등록과 조회, 두 서비스 조회와 변경, 이 Cluster의 task 조회(실패 원인 확인용), `iam:PassRole`(Task execution role과 앱 task role, `ecs-tasks.amazonaws.com`)로 제한합니다. 비밀값, 로그, Auto Scaling 권한은 없습니다.
-  - `ecs:UpdateService`는 `ecs:task-definition` 조건으로 해당 서비스의 family만 허용합니다. 이 값이 없는 요청은 거부될 수 있으므로, 배포 workflow는 개수만 바꿀 때도 task definition을 함께 지정합니다.
+  - 권한은 `/<project>/<environment>/backend/*` Parameter 읽기, 앱 ECR 저장소 이미지 조회(`ecr:DescribeImages`), 두 task definition family 등록과 조회, 두 서비스 조회와 변경, 이 Cluster의 task 조회(실패 원인 확인용), `iam:PassRole`(Task execution role과 앱 task role, `ecs-tasks.amazonaws.com`)로 제한합니다. Auto Scaling 권한은 Worker 대상의 `application-autoscaling:RegisterScalableTarget` 하나이고, 서비스 네임스페이스 `ecs`와 차원 `ecs:service:DesiredCount` 조건이 붙습니다. 비밀값과 로그 권한은 없습니다.
+  - `ecs:UpdateService`는 `ecs:task-definition` 조건으로 해당 서비스의 family만 허용합니다. 이 값이 없는 요청은 거부되므로, 배포 workflow는 개수만 바꿀 때도 task definition을 함께 지정합니다.
   - 이 workflow 파일은 `.github/workflows/deploy-backend.yml`입니다. apply 후 이 저장소의 GitHub Environment `dev`에 변수 `BACKEND_DEPLOY_ROLE_ARN`(`backend_deploy_role_arn` output)을 설정합니다.
 - Dev RDS와 Dev SQS/DLQ(`visibility_timeout_seconds = 90`, `maxReceiveCount = 5`)는 `performance-base`와 완전히 분리됩니다.
 - Private RDS 접근용 SSM host(`db_access_host_enabled`)는 public IP·SSH inbound 없이 Session Manager port forwarding(`aws ssm start-session --document-name AWS-StartPortForwardingSessionToRemoteHost`)만 허용합니다.

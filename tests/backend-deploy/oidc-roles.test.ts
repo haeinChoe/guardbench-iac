@@ -197,8 +197,9 @@ describe("Backend deploy role permissions", () => {
   const list = statements(source, "backend_deploy");
   const byAction = (action: string) => list.filter((s) => s.actions.includes(action));
 
-  it("allows only SSM read, ECR DescribeImages, ECS and iam:PassRole actions", () => {
+  it("allows only SSM read, ECR DescribeImages, ECS, one auto scaling action and iam:PassRole", () => {
     assert.deepEqual([...new Set(allActions(list))].sort(), [
+      "application-autoscaling:RegisterScalableTarget",
       "ecr:DescribeImages",
       "ecs:DescribeServices",
       "ecs:DescribeTaskDefinition",
@@ -213,12 +214,23 @@ describe("Backend deploy role permissions", () => {
     ]);
   });
 
-  it("cannot upload images or read secrets, logs or autoscaling", () => {
+  it("cannot upload images or read secrets or logs", () => {
     const actions = allActions(list);
     for (const forbidden of ["ecr:PutImage", "ecr:UploadLayerPart", "ecr:InitiateLayerUpload", "ecr:CompleteLayerUpload", "ecr:GetAuthorizationToken"]) {
       assert.ok(!actions.includes(forbidden), forbidden);
     }
-    assert.ok(!actions.some((a) => /^(secretsmanager|logs|application-autoscaling|kms):/.test(a)));
+    assert.ok(!actions.some((a) => /^(secretsmanager|logs|kms):/.test(a)));
+  });
+
+  it("allows only RegisterScalableTarget of auto scaling, on the Worker target with both conditions", () => {
+    const scaling = list.filter((s) => s.actions.some((a) => a.startsWith("application-autoscaling:")));
+    assert.equal(scaling.length, 1);
+    assert.equal(scaling[0].sid, "SetWorkerMinimumCount");
+    assert.deepEqual(scaling[0].actions, ["application-autoscaling:RegisterScalableTarget"]);
+    assert.deepEqual(scaling[0].resources, ["aws_appautoscaling_target.dev_worker.arn"]);
+    assert.match(scaling[0].body, /test\s*=\s*"StringEquals"[^}]*variable\s*=\s*"application-autoscaling:service-namespace"[^}]*values\s*=\s*\["ecs"\]/);
+    assert.match(scaling[0].body, /test\s*=\s*"StringEquals"[^}]*variable\s*=\s*"application-autoscaling:scalable-dimension"[^}]*values\s*=\s*\["ecs:service:DesiredCount"\]/);
+    assert.ok(!allActions(list).some((a) => a.includes("*")));
   });
 
   it("limits SSM and ECR to the Backend parameter path and app repository", () => {

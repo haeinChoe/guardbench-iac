@@ -2,10 +2,17 @@ resource "aws_appautoscaling_target" "dev_worker" {
   service_namespace  = "ecs"
   scalable_dimension = "ecs:service:DesiredCount"
   resource_id        = "service/${data.terraform_remote_state.shared.outputs.ecs_cluster_name}/${aws_ecs_service.worker.name}"
-  min_capacity       = var.dev_worker_min_capacity
-  max_capacity       = var.dev_worker_max_capacity
+  # Registering a higher minimum starts Worker tasks at once, before the first
+  # deploy has an image. The deploy sets the minimum from the SSM parameter
+  # worker-min-capacity, so Terraform never changes it.
+  min_capacity = 0
+  max_capacity = var.dev_worker_max_capacity
 
   depends_on = [aws_ecs_service.worker]
+
+  lifecycle {
+    ignore_changes = [min_capacity]
+  }
 }
 
 resource "aws_appautoscaling_policy" "dev_worker_scale_out" {
