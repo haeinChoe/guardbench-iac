@@ -1,0 +1,4 @@
+{
+  "api": { "cpu": 512, "memory": 1024, "desiredCount": 1 },
+  "worker": { "cpu": 512, "memory": 1024, "workItemsConcurrency": 8 }
+}
