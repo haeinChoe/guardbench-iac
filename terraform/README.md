@@ -91,7 +91,7 @@ terraform apply tfplan
 - 계정 공통 네트워크(VPC `10.1.0.0/16`, 2 AZ public/private subnets, NAT Gateway, PrivateLink VPC Endpoints)와 공통 ECS Cluster, ECR repository(`app`, `demo_ai`), ALB Access Logs S3 버킷을 관리합니다.
 - **Backend 이미지 Role**(`<project>-<environment>-backend-image`, output `backend_image_role_arn`)은 Backend 앱 ECR 저장소의 이미지 확인·업로드만 할 수 있습니다([ADR 0004](../docs/decisions/0004-backend-deploy.md)). ECS, SSM, IAM 권한과 `demo_ai` 저장소 권한은 없습니다.
   - 신뢰 조건은 Frontend 배포 Role과 같습니다. `sub`는 `repo:haeinChoe@280029171/guardbench-iac@1387017401:environment:dev`이고, `job_workflow_ref`는 `haeinChoe/guardbench-iac/<backend_image_workflow_path>@<ref>`입니다(기본 `.github/workflows/build-backend-image.yml`, ref는 `backend_image_allowed_refs`, 기본 `refs/heads/dev` 하나). 값은 `backend_image_github_repository`, `backend_image_github_owner_id`, `backend_image_github_repository_id`로 바꿉니다.
-  - 이 workflow 파일은 이후 PR에서 추가합니다. apply 후 이 저장소의 GitHub Environment `dev`에 변수 `BACKEND_IMAGE_ROLE_ARN`(`backend_image_role_arn` output)을 설정합니다.
+  - workflow 파일은 [`Build Backend Image`](../.github/workflows/build-backend-image.yml)입니다. apply 후 이 저장소의 GitHub Environment `dev`에 변수 `BACKEND_IMAGE_ROLE_ARN`(`backend_image_role_arn` output)을 설정합니다. 실행 방법은 [Backend 배포 실행 안내](../docs/backend-deploy.md)를 따릅니다.
 
 ### `dev`
 
