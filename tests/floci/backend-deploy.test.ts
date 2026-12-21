@@ -14,6 +14,11 @@
 // Needs Docker. Run explicitly: npm run test:floci:backend
 
 import {
+  ApplicationAutoScalingClient,
+  DescribeScalableTargetsCommand,
+  RegisterScalableTargetCommand,
+} from "@aws-sdk/client-application-auto-scaling";
+import {
   CreateClusterCommand,
   CreateServiceCommand,
   DescribeServicesCommand,
@@ -53,6 +58,7 @@ function definition(family: string, command: string[]): RegisterTaskDefinitionCo
 describe("Floci backend deploy", { skip }, () => {
   const floci = new Floci();
   let ecs: ECSClient;
+  let scaling: ApplicationAutoScalingClient;
   let subnet: string;
 
   before(
@@ -64,6 +70,7 @@ describe("Floci backend deploy", { skip }, () => {
         throw error;
       }
       ecs = floci.client(ECSClient);
+      scaling = floci.client(ApplicationAutoScalingClient);
       const ec2 = floci.client(EC2Client);
       const vpc = (await ec2.send(new CreateVpcCommand({ CidrBlock: "10.0.0.0/16" }))).Vpc?.VpcId;
       subnet = (await ec2.send(new CreateSubnetCommand({ VpcId: vpc, CidrBlock: "10.0.1.0/24" }))).Subnet?.SubnetId as string;
@@ -74,6 +81,7 @@ describe("Floci backend deploy", { skip }, () => {
 
   after(() => {
     ecs?.destroy();
+    scaling?.destroy();
     floci.stop();
   });
 
@@ -98,6 +106,16 @@ describe("Floci backend deploy", { skip }, () => {
         }),
       );
     }
+    // Terraform registers the Worker's target with minimum 0; the deploy sets the real minimum.
+    await scaling.send(
+      new RegisterScalableTargetCommand({
+        ServiceNamespace: "ecs",
+        ScalableDimension: "ecs:service:DesiredCount",
+        ResourceId: `service/${name}/${names.worker}`,
+        MinCapacity: 0,
+        MaxCapacity: 4,
+      }),
+    );
     const paths = { input: join(directory, "input.json"), state: join(directory, "state.json"), output: join(directory, "result.json") };
     writeJson(paths.input, {
       targets: { clusterName: name, apiServiceName: names.api, workerServiceName: names.worker },
@@ -110,15 +128,22 @@ describe("Floci backend deploy", { skip }, () => {
     const run = (command: "deploy" | "restore") =>
       main(
         [command, ...(command === "deploy" ? ["--input", paths.input] : []), "--state", paths.state, "--output", paths.output],
-        { ecs, clock, log: () => {} },
+        { ecs, scaling, clock, log: () => {} },
       );
+    const workerCapacity = async () => {
+      const response = await scaling.send(
+        new DescribeScalableTargetsCommand({ ServiceNamespace: "ecs", ResourceIds: [`service/${name}/${names.worker}`] }),
+      );
+      const target = response.ScalableTargets?.[0];
+      return { min: target?.MinCapacity, max: target?.MaxCapacity };
+    };
     const service = async (role: "api" | "worker") => {
       const response = await ecs.send(new DescribeServicesCommand({ cluster: name, services: [names[role]] }));
       const found = response.services?.[0];
       const primary = found?.deployments?.find((deployment) => deployment.status === "PRIMARY");
       return { taskDefinition: primary?.taskDefinition, rolloutState: primary?.rolloutState, desired: found?.desiredCount, running: found?.runningCount, pending: found?.pendingCount };
     };
-    return { names, first, paths, run, service, result: () => readJson(paths.output) as any };
+    return { names, first, paths, run, service, workerCapacity, result: () => readJson(paths.output) as any };
   }
 
   it("deploys the Worker and the API, then restores both to the first revision", { timeout: TIMEOUT }, async (t) => {
@@ -145,8 +170,11 @@ describe("Floci backend deploy", { skip }, () => {
     const s = await scenario(t, "first", { api: 0, worker: 0 });
     assert.equal(await s.run("deploy"), 0);
     assert.deepEqual([(await s.service("worker")).running, (await s.service("api")).running], [2, 1]);
+    // The deploy sets only the minimum; the maximum Terraform registered stays.
+    assert.deepEqual(await s.workerCapacity(), { min: 2, max: 4 });
 
     assert.equal(await s.run("restore"), 0);
+    assert.deepEqual(await s.workerCapacity(), { min: 0, max: 4 });
     for (const role of ["api", "worker"] as const) {
       const now = await s.service(role);
       assert.deepEqual([now.desired, now.running, now.pending], [0, 0, 0]);
@@ -162,7 +190,7 @@ describe("Floci backend deploy", { skip }, () => {
     let stopped: Awaited<ReturnType<typeof stoppedTasksOf>> = [];
     for (let attempt = 0; attempt < 30 && stopped.length === 0; attempt += 1) {
       await sleep(2);
-      stopped = await stoppedTasksOf({ ecs, clock, log: () => {} }, "crash", s.names.worker, revision);
+      stopped = await stoppedTasksOf({ ecs, scaling, clock, log: () => {} }, "crash", s.names.worker, revision);
     }
     assert.ok(stopped.length >= 1 && stopped.length <= 5, `got ${stopped.length} stopped tasks`);
     assert.equal(stopped[0].stoppedReason, "Essential container in task exited");

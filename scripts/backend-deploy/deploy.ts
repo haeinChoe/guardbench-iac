@@ -6,6 +6,7 @@
 // Before the first change, the state file records what each service ran before and which
 // services this run has started to change. A later `restore` (same file) puts them back.
 
+import { ApplicationAutoScalingClient, RegisterScalableTargetCommand } from "@aws-sdk/client-application-auto-scaling";
 import {
   DescribeServicesCommand,
   DescribeTasksCommand,
@@ -64,6 +65,7 @@ export interface Clock {
 
 export interface Deps {
   ecs: ECSClient;
+  scaling: ApplicationAutoScalingClient;
   clock?: Clock;
   log?: (line: string) => void;
 }
@@ -174,6 +176,21 @@ export async function stoppedTasksOf(
   }
 }
 
+/**
+ * Set only the minimum of the Worker's auto scaling target. MaxCapacity is never sent, so the
+ * maximum Terraform registered stays. A minimum above the desired count raises the desired count.
+ */
+async function setWorkerMinimum(deps: Required<Deps>, cluster: string, service: string, minCapacity: number): Promise<void> {
+  await deps.scaling.send(
+    new RegisterScalableTargetCommand({
+      ServiceNamespace: "ecs",
+      ScalableDimension: "ecs:service:DesiredCount",
+      ResourceId: `service/${cluster}/${service}`,
+      MinCapacity: minCapacity,
+    }),
+  );
+}
+
 function withDefaults(deps: Deps): Required<Deps> {
   return { clock: realClock, log: console.log, ...deps };
 }
@@ -233,6 +250,11 @@ export async function deploy(argv: string[], deps: Deps): Promise<number> {
           ...(count === undefined ? {} : { desiredCount: count }),
         }),
       );
+      if (role === "worker") {
+        // Terraform registers the target with minimum 0. Setting it before the update would start
+        // the old revision; after the API, auto scaling could shrink the Worker meanwhile.
+        await setWorkerMinimum(d, cluster, names.worker, input.desiredCounts.worker);
+      }
       let seen = false;
       const verdict = await waitFor(d, cluster, names[role], DEPLOY_TIMEOUT_SECONDS, (service) => {
         const current = judgeDeploy(revisions[role], service, seen);
@@ -315,6 +337,10 @@ export async function restore(argv: string[], deps: Deps): Promise<number> {
           ...(count === undefined ? {} : { desiredCount: count }),
         }),
       );
+      if (role === "worker" && before.desiredCount === 0) {
+        // This deploy raised the minimum. Left there, any later change to the target would start the Worker again.
+        await setWorkerMinimum(d, state.cluster, state.services.worker, 0);
+      }
       const verdict = await waitFor(d, state.cluster, state.services[role], RESTORE_TIMEOUT_SECONDS, (service) =>
         judgeRestore(before, service),
       );
@@ -345,12 +371,14 @@ export async function main(argv: string[], deps: Deps): Promise<number> {
 
 if (import.meta.main) {
   const ecs = new ECSClient({});
+  const scaling = new ApplicationAutoScalingClient({});
   try {
-    process.exitCode = await withUsageErrors(() => main(process.argv.slice(2), { ecs }));
+    process.exitCode = await withUsageErrors(() => main(process.argv.slice(2), { ecs, scaling }));
   } catch (exc) {
     process.stderr.write(`ERROR: ${describeError(exc)}\n`);
     process.exitCode = 1;
   } finally {
     ecs.destroy();
+    scaling.destroy();
   }
 }
