@@ -39,6 +39,7 @@ import { CodeBuildClient, ListBuildsForProjectCommand, ListProjectsCommand } fro
 import { CloudWatchLogsClient, DescribeLogGroupsCommand } from "@aws-sdk/client-cloudwatch-logs";
 import { DescribeSecurityGroupsCommand, EC2Client } from "@aws-sdk/client-ec2";
 import {
+  DescribeTaskDefinitionCommand,
   ECSClient,
   ListClustersCommand,
   ListServicesCommand,
@@ -330,7 +331,7 @@ function copyTree(source: string, destination: string): void {
   });
 }
 
-/** Throwaway copy of the roots and buildspec with Floci override files. */
+/** Throwaway copy of the roots, buildspec and deploy config with Floci override files. */
 export class Workspace {
   readonly floci: Floci;
   readonly root: string;
@@ -348,6 +349,7 @@ export class Workspace {
       copyTree(join(REPO_ROOT, "terraform", name), join(root, "terraform", name));
     }
     cpSync(join(REPO_ROOT, "codebuild"), join(root, "codebuild"), { recursive: true });
+    cpSync(join(REPO_ROOT, "deploy"), join(root, "deploy"), { recursive: true });
     for (const name of ROOTS) {
       writeFileSync(join(root, "terraform", name, "override.tf"), override(name, floci), "utf-8");
     }
@@ -441,6 +443,11 @@ export class Images {
   }
 }
 
+export interface TaskContainerEnv {
+  environment: Record<string, string>;
+  secrets: Record<string, string>;
+}
+
 export interface PipelineResult {
   name: string;
   expDir: string;
@@ -454,6 +461,7 @@ export interface PipelineResult {
   build: Dict | null;
   runnerFiles: string[];
   snapshot: Dict | null;
+  taskDefinitions: Record<"api" | "worker", TaskContainerEnv> | null;
 }
 
 function readJsonFile(path: string): Dict {
@@ -530,6 +538,7 @@ export class Pipeline {
       build: null,
       runnerFiles: [],
       snapshot: null,
+      taskDefinitions: null,
     };
     const flags = this.terraformFlags();
     const extraEnv = this.terraformEnv();
@@ -561,6 +570,7 @@ export class Pipeline {
         writeFileSync(path("snapshot.json"), text, "utf-8");
         const snapshot = JSON.parse(text) as Dict;
         result.snapshot = snapshot;
+        result.taskDefinitions = await this.readTaskDefinitions(snapshot);
         resultPrefix = `s3://${snapshot.resources.runner.results_bucket_name}/performance/results/${PRESET}/${name}/`;
         return { ok: true, outputs: { result_prefix: resultPrefix, project: snapshot.resources.runner.codebuild_project_name } };
       },
@@ -709,6 +719,25 @@ export class Pipeline {
     }
     throwIfFailed(report);
     return result;
+  }
+
+  private async readTaskDefinitions(snapshot: Dict): Promise<Record<"api" | "worker", TaskContainerEnv>> {
+    const ecs = this.floci.client(ECSClient);
+    const readRole = async (arn: string): Promise<TaskContainerEnv> => {
+      const response = await ecs.send(new DescribeTaskDefinitionCommand({ taskDefinition: arn }));
+      const container = response.taskDefinition?.containerDefinitions?.[0];
+      if (!container) {
+        throw new Error(`task definition ${arn} has no container definition`);
+      }
+      return {
+        environment: Object.fromEntries((container.environment ?? []).map((item) => [item.name ?? "", item.value ?? ""])),
+        secrets: Object.fromEntries((container.secrets ?? []).map((item) => [item.name ?? "", item.valueFrom ?? ""])),
+      };
+    };
+    return {
+      api: await readRole(snapshot.resources.ecs.api.task_definition_arn),
+      worker: await readRole(snapshot.resources.ecs.worker.task_definition_arn),
+    };
   }
 
   private runnerEnv(snapshot: Dict, scenario: string, resultPrefix: string): Record<string, string> {
