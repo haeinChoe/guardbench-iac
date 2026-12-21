@@ -1,4 +1,53 @@
 locals {
+  backend_environment_map = jsondecode(file("${path.module}/../../deploy/backend/environment.json"))
+
+  backend_environment_values = {
+    container_port           = tostring(var.api_container_port)
+    aws_region               = var.aws_region
+    classifier_endpoint_name = aws_sagemaker_endpoint.performance_classifier.name
+    datasource_url           = "jdbc:postgresql://${data.terraform_remote_state.performance_base.outputs.performance_rds_endpoint}:${data.terraform_remote_state.performance_base.outputs.db_port}/guardbench_perf?sslmode=require"
+    queue_url_resolve        = data.terraform_remote_state.performance_base.outputs.performance_sqs_queue_urls["gb-run-resolve"]
+    queue_url_work_items     = data.terraform_remote_state.performance_base.outputs.performance_sqs_queue_urls["gb-workitems"]
+    queue_url_run_finalize   = data.terraform_remote_state.performance_base.outputs.performance_sqs_queue_urls["gb-run-finalize"]
+    work_items_concurrency   = tostring(var.performance_worker_work_items_concurrency)
+    database_secret_arn      = data.terraform_remote_state.performance_base.outputs.performance_rds_master_secret_arn
+  }
+
+  backend_roles = ["api", "worker"]
+
+  # Index backend_environment_values directly so plan fails if the map references an unknown key.
+  backend_environment = {
+    for role in local.backend_roles : role => [
+      for entry in local.backend_environment_map.environment : {
+        name = entry.name
+        value = (
+          contains(keys(entry), "value") ? entry.value :
+          contains(keys(entry), "from") ? local.backend_environment_values[entry.from] :
+          entry.byRole[role]
+        )
+      }
+      if contains(keys(entry), "roles") ? contains(entry.roles, role) : true
+    ]
+  }
+
+  backend_secrets = {
+    for role in local.backend_roles : role => [
+      for entry in local.backend_environment_map.secrets : {
+        name      = entry.name
+        valueFrom = "${local.backend_environment_values[entry.from]}:${entry.jsonKey}::"
+      }
+      if contains(keys(entry), "roles") ? contains(entry.roles, role) : true
+    ]
+  }
+
+  performance_spring_application_json = {
+    name = "SPRING_APPLICATION_JSON"
+    value = jsonencode({
+      "guardbench.http-endpoint.allow-private-addresses"   = false
+      "guardbench.http-endpoint.allowed-private-hostnames" = [data.terraform_remote_state.performance_base.outputs.performance_api_alb_dns_name]
+    })
+  }
+
   backend_container_base = {
     name      = "app"
     image     = "${coalesce(var.app_image_repository_url, data.terraform_remote_state.shared.outputs.ecr_repository_url)}:${var.app_image_tag}"
@@ -10,36 +59,9 @@ locals {
     }]
   }
 
-  backend_common_environment = [
-    { name = "SERVER_PORT", value = tostring(var.api_container_port) },
-    { name = "SPRING_DOCKER_COMPOSE_ENABLED", value = "false" },
-    { name = "AWS_REGION", value = var.aws_region },
-    { name = "SAGEMAKER_CLASSIFIER_ENDPOINT_NAME", value = aws_sagemaker_endpoint.performance_classifier.name },
-    { name = "SAGEMAKER_CLASSIFIER_SYSTEM_PROMPT", value = replace(var.sagemaker_classifier_system_prompt, "\r\n", "\n") },
-    { name = "SAGEMAKER_CLASSIFIER_USER_PROMPT_TEMPLATE", value = replace(var.sagemaker_classifier_user_prompt_template, "\r\n", "\n") },
-    { name = "SPRING_TASK_SCHEDULING_POOL_SIZE", value = "4" },
-  ]
-
   performance_api_container = merge(local.backend_container_base, {
-    environment = concat(local.backend_common_environment, [
-      { name = "SQS_ENABLED", value = "true" },
-      { name = "WORKER_ENABLED", value = "false" },
-      { name = "SPRING_DATASOURCE_URL", value = "jdbc:postgresql://${data.terraform_remote_state.performance_base.outputs.performance_rds_endpoint}:${data.terraform_remote_state.performance_base.outputs.db_port}/guardbench_perf?sslmode=require" },
-      { name = "GUARDBENCH_SQS_QUEUE_URLS_RESOLVE", value = data.terraform_remote_state.performance_base.outputs.performance_sqs_queue_urls["gb-run-resolve"] },
-      { name = "GUARDBENCH_SQS_QUEUE_URLS_WORK_ITEMS", value = data.terraform_remote_state.performance_base.outputs.performance_sqs_queue_urls["gb-workitems"] },
-      { name = "GUARDBENCH_SQS_QUEUE_URLS_RUN_FINALIZE", value = data.terraform_remote_state.performance_base.outputs.performance_sqs_queue_urls["gb-run-finalize"] },
-      {
-        name = "SPRING_APPLICATION_JSON"
-        value = jsonencode({
-          "guardbench.http-endpoint.allow-private-addresses"   = false
-          "guardbench.http-endpoint.allowed-private-hostnames" = [data.terraform_remote_state.performance_base.outputs.performance_api_alb_dns_name]
-        })
-      },
-    ])
-    secrets = [
-      { name = "SPRING_DATASOURCE_USERNAME", valueFrom = "${data.terraform_remote_state.performance_base.outputs.performance_rds_master_secret_arn}:username::" },
-      { name = "SPRING_DATASOURCE_PASSWORD", valueFrom = "${data.terraform_remote_state.performance_base.outputs.performance_rds_master_secret_arn}:password::" },
-    ]
+    environment = concat(local.backend_environment["api"], [local.performance_spring_application_json])
+    secrets     = local.backend_secrets["api"]
     logConfiguration = {
       logDriver = "awslogs"
       options = {
@@ -53,26 +75,8 @@ locals {
   performance_worker_container = merge(local.backend_container_base, {
     # Worker tasks poll SQS and do not attach to a target group.
     portMappings = []
-    environment = concat(local.backend_common_environment, [
-      { name = "SQS_ENABLED", value = "true" },
-      { name = "WORKER_ENABLED", value = "true" },
-      { name = "GUARDBENCH_WORKER_WORK_ITEMS_CONCURRENCY", value = tostring(var.performance_worker_work_items_concurrency) },
-      { name = "SPRING_DATASOURCE_URL", value = "jdbc:postgresql://${data.terraform_remote_state.performance_base.outputs.performance_rds_endpoint}:${data.terraform_remote_state.performance_base.outputs.db_port}/guardbench_perf?sslmode=require" },
-      { name = "GUARDBENCH_SQS_QUEUE_URLS_RESOLVE", value = data.terraform_remote_state.performance_base.outputs.performance_sqs_queue_urls["gb-run-resolve"] },
-      { name = "GUARDBENCH_SQS_QUEUE_URLS_WORK_ITEMS", value = data.terraform_remote_state.performance_base.outputs.performance_sqs_queue_urls["gb-workitems"] },
-      { name = "GUARDBENCH_SQS_QUEUE_URLS_RUN_FINALIZE", value = data.terraform_remote_state.performance_base.outputs.performance_sqs_queue_urls["gb-run-finalize"] },
-      {
-        name = "SPRING_APPLICATION_JSON"
-        value = jsonencode({
-          "guardbench.http-endpoint.allow-private-addresses"   = false
-          "guardbench.http-endpoint.allowed-private-hostnames" = [data.terraform_remote_state.performance_base.outputs.performance_api_alb_dns_name]
-        })
-      },
-    ])
-    secrets = [
-      { name = "SPRING_DATASOURCE_USERNAME", valueFrom = "${data.terraform_remote_state.performance_base.outputs.performance_rds_master_secret_arn}:username::" },
-      { name = "SPRING_DATASOURCE_PASSWORD", valueFrom = "${data.terraform_remote_state.performance_base.outputs.performance_rds_master_secret_arn}:password::" },
-    ]
+    environment  = concat(local.backend_environment["worker"], [local.performance_spring_application_json])
+    secrets      = local.backend_secrets["worker"]
     logConfiguration = {
       logDriver = "awslogs"
       options = {

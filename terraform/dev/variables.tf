@@ -34,6 +34,12 @@ variable "shared_state_key" {
   default     = "shared/terraform.tfstate"
 }
 
+variable "github_oidc_state_key" {
+  description = "Remote state key for the GitHub OIDC provider root"
+  type        = string
+  default     = "github-oidc/terraform.tfstate"
+}
+
 # ============================================
 # Dev Backend ECS 설정
 # ============================================
@@ -41,32 +47,6 @@ variable "api_container_port" {
   description = "Port exposed by the API container"
   type        = number
   default     = 8080
-}
-
-variable "api_cpu" {
-  description = "CPU units for dev API and Worker tasks (1 vCPU = 1024)"
-  type        = number
-  default     = 512
-}
-
-variable "api_memory" {
-  description = "Memory (MiB) for dev API and Worker tasks"
-  type        = number
-  default     = 1024
-}
-
-variable "backend_service_desired_counts" {
-  description = "Desired task counts keyed by development backend ECS service role"
-  type        = map(number)
-  default     = {}
-
-  validation {
-    condition = alltrue([
-      for desired_count in values(var.backend_service_desired_counts) :
-      desired_count >= 0 && desired_count == floor(desired_count)
-    ])
-    error_message = "backend_service_desired_counts values must be non-negative whole numbers."
-  }
 }
 
 variable "dev_worker_min_capacity" {
@@ -91,31 +71,10 @@ variable "dev_worker_max_capacity" {
   }
 }
 
-variable "dev_worker_work_items_concurrency" {
-  description = "WorkItems concurrency per development Worker ECS task"
-  type        = number
-  default     = 8
-
-  validation {
-    condition     = var.dev_worker_work_items_concurrency >= 1 && var.dev_worker_work_items_concurrency == floor(var.dev_worker_work_items_concurrency) && var.dev_worker_work_items_concurrency <= 8
-    error_message = "dev_worker_work_items_concurrency must be a whole number from 1 through 8."
-  }
-}
-
 check "dev_worker_capacity_contract" {
   assert {
-    condition     = var.dev_worker_min_capacity <= var.dev_worker_max_capacity && local.backend_service_desired_counts["worker"] >= var.dev_worker_min_capacity && local.backend_service_desired_counts["worker"] <= var.dev_worker_max_capacity
-    error_message = "The development Worker desired count must stay between its configured min and max capacity."
-  }
-}
-
-variable "app_image_tag" {
-  description = "Immutable ECR tag for the verified backend commit"
-  type        = string
-
-  validation {
-    condition     = can(regex("^[0-9a-f]{7,64}$", var.app_image_tag))
-    error_message = "app_image_tag must be a verified Git commit SHA."
+    condition     = var.dev_worker_min_capacity <= var.dev_worker_max_capacity
+    error_message = "dev_worker_min_capacity must be less than or equal to dev_worker_max_capacity."
   }
 }
 
@@ -167,22 +126,10 @@ variable "db_access_host_instance_type" {
 # ============================================
 # SageMaker / Observability 설정
 # ============================================
-variable "sagemaker_classifier_system_prompt" {
-  description = "Approved fixed system prompt for the SageMaker response behavior classifier; empty leaves the backend classifier safely unconfigured"
-  type        = string
-  default     = ""
-}
-
 variable "sagemaker_classifier_endpoint_enabled" {
   description = "Create the billable ml.g5.xlarge SageMaker real-time endpoint; model, endpoint configuration, IAM, and PrivateLink remain managed when false"
   type        = bool
   default     = false
-}
-
-variable "sagemaker_classifier_user_prompt_template" {
-  description = "Optional approved user prompt template for the SageMaker classifier; empty uses the backend default"
-  type        = string
-  default     = ""
 }
 
 variable "alarm_email" {
@@ -190,4 +137,64 @@ variable "alarm_email" {
   type        = string
   default     = null
   nullable    = true
+}
+
+# ============================================
+# Backend 배포 Role 신뢰 조건
+# ============================================
+variable "backend_deploy_github_repository" {
+  description = "GitHub repository (owner/name) allowed to assume the backend deploy OIDC role"
+  type        = string
+  default     = "haeinChoe/guardbench-iac"
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9-]+/[A-Za-z0-9_.-]+$", var.backend_deploy_github_repository))
+    error_message = "backend_deploy_github_repository must be in owner/name form without wildcards."
+  }
+}
+
+variable "backend_deploy_github_owner_id" {
+  description = "Numeric GitHub ID of the owner of backend_deploy_github_repository, used in the immutable OIDC sub claim"
+  type        = string
+  default     = "280029171"
+
+  validation {
+    condition     = can(regex("^[0-9]+$", var.backend_deploy_github_owner_id))
+    error_message = "backend_deploy_github_owner_id must be a numeric GitHub owner ID."
+  }
+}
+
+variable "backend_deploy_github_repository_id" {
+  description = "Numeric GitHub ID of backend_deploy_github_repository, used in the OIDC sub and repository_id claims"
+  type        = string
+  default     = "1387017401"
+
+  validation {
+    condition     = can(regex("^[0-9]+$", var.backend_deploy_github_repository_id))
+    error_message = "backend_deploy_github_repository_id must be a numeric GitHub repository ID."
+  }
+}
+
+variable "backend_deploy_workflow_path" {
+  description = "Path of the backend deploy workflow file; the OIDC job_workflow_ref claim must be <repository>/<path>@<ref>"
+  type        = string
+  default     = ".github/workflows/deploy-backend.yml"
+
+  validation {
+    condition     = can(regex("^\\.github/workflows/[^/*?\\s]+\\.ya?ml$", var.backend_deploy_workflow_path))
+    error_message = "backend_deploy_workflow_path must be a workflow file directly under .github/workflows/."
+  }
+}
+
+variable "backend_deploy_allowed_refs" {
+  description = "Branch refs of the backend deploy workflow allowed in the OIDC job_workflow_ref claim; the workflow is started with workflow_dispatch on the dev branch"
+  type        = list(string)
+  default     = ["refs/heads/dev"]
+
+  validation {
+    condition = length(var.backend_deploy_allowed_refs) > 0 && alltrue([
+      for ref in var.backend_deploy_allowed_refs : can(regex("^refs/heads/[^*?\\s]+$", ref))
+    ])
+    error_message = "backend_deploy_allowed_refs must be a non-empty list of branch refs such as refs/heads/dev."
+  }
 }

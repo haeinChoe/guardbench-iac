@@ -5,7 +5,7 @@ import { describe, it } from "node:test";
 import type { SSMClient } from "@aws-sdk/client-ssm";
 
 import type { GitHubApi } from "../../scripts/frontend-deploy/common.ts";
-import { createDeployment } from "../../scripts/frontend-deploy/deployment.ts";
+import { createDeployment } from "../../scripts/deploy/deployment.ts";
 import { renderSummary } from "../../scripts/frontend-deploy/summary.ts";
 import { readTargets } from "../../scripts/frontend-deploy/targets.ts";
 import { SHA_A, TARGETS } from "./fakes.ts";
@@ -41,32 +41,34 @@ describe("deploy targets", () => {
 });
 
 describe("deployment record", () => {
-  it("records the Frontend commit in the payload and marks the deployment in progress", async () => {
-    const calls: [string, unknown][] = [];
-    const github: GitHubApi = {
-      async request(_method, path, body) {
-        calls.push([path, body]);
-        return { id: 7 };
-      },
-    };
-    const id = await createDeployment(github, "o/r", { ref: "iac-commit", sha: SHA_A });
-    assert.equal(id, 7);
-    assert.deepEqual(calls, [
-      [
-        "/repos/o/r/deployments",
-        {
-          ref: "iac-commit",
-          task: "deploy:frontend",
-          environment: "dev",
-          auto_merge: false,
-          required_contexts: [],
-          payload: { sha: SHA_A },
-          description: `Frontend ${SHA_A}`,
+  for (const [component, label] of [["frontend", "Frontend"], ["backend", "Backend"]] as const) {
+    it(`records the ${label} commit in the payload and marks the deployment in progress`, async () => {
+      const calls: [string, unknown][] = [];
+      const github: GitHubApi = {
+        async request(_method, path, body) {
+          calls.push([path, body]);
+          return { id: 7 };
         },
-      ],
-      ["/repos/o/r/deployments/7/statuses", { state: "in_progress" }],
-    ]);
-  });
+      };
+      const id = await createDeployment(github, "o/r", { component, ref: "iac-commit", sha: SHA_A });
+      assert.equal(id, 7);
+      assert.deepEqual(calls, [
+        [
+          "/repos/o/r/deployments",
+          {
+            ref: "iac-commit",
+            task: `deploy:${component}`,
+            environment: "dev",
+            auto_merge: false,
+            required_contexts: [],
+            payload: { sha: SHA_A },
+            description: `${label} ${SHA_A}`,
+          },
+        ],
+        ["/repos/o/r/deployments/7/statuses", { state: "in_progress" }],
+      ]);
+    });
+  }
 });
 
 describe("summary", () => {

@@ -1,25 +1,41 @@
-// The deploy history of dev is this repository's GitHub Deployments. The ref of a deployment is
-// the commit of this repository that ran it; the deployed Frontend commit is in the payload.
+// The deploy history of dev is this repository's GitHub Deployments, one task per component. The
+// ref of a deployment is the commit of this repository that ran it; the deployed component commit
+// is in the payload.
 
-import { parseCli, requiredString, UsageError } from "../performance/common.ts";
-import { assertSha, DEPLOY_ENVIRONMENT, DEPLOY_TASK, runDeployScript, setOutput } from "./common.ts";
-import type { Deps, GitHubApi } from "./common.ts";
+import { describeError, parseCli, requiredString, UsageError, withUsageErrors } from "../performance/common.ts";
+import { assertSha, githubApi, setOutput } from "./common.ts";
+import type { GitHubApi } from "./common.ts";
+
+export const DEPLOY_ENVIRONMENT = "dev";
+
+export const COMPONENTS = {
+  frontend: { task: "deploy:frontend", label: "Frontend" },
+  backend: { task: "deploy:backend", label: "Backend" },
+} as const;
+export type Component = keyof typeof COMPONENTS;
 
 export interface NewDeployment {
+  component: Component;
   ref: string;
   sha: string;
   logUrl?: string;
 }
 
+export interface Deps {
+  github: GitHubApi;
+  env: Record<string, string | undefined>;
+}
+
 export async function createDeployment(github: GitHubApi, repository: string, input: NewDeployment): Promise<number> {
+  const { task, label } = COMPONENTS[input.component];
   const created = await github.request("POST", `/repos/${repository}/deployments`, {
     ref: input.ref,
-    task: DEPLOY_TASK,
+    task,
     environment: DEPLOY_ENVIRONMENT,
     auto_merge: false,
     required_contexts: [],
     payload: { sha: assertSha(input.sha) },
-    description: `Frontend ${input.sha}`,
+    description: `${label} ${input.sha}`,
   });
   if (typeof created.id !== "number") {
     throw new Error(`GitHub did not create a deployment: ${JSON.stringify(created)}`);
@@ -53,8 +69,12 @@ export async function main(argv: string[], deps: Deps): Promise<number> {
     throw new UsageError("GITHUB_REPOSITORY is not set");
   }
   if (command === "create") {
-    const args = parseCli(rest, { sha: requiredString, ref: requiredString });
-    const id = await createDeployment(deps.github, repository, { ...args, logUrl: runUrl(deps.env) });
+    const args = parseCli(rest, { component: requiredString, sha: requiredString, ref: requiredString });
+    if (!(args.component in COMPONENTS)) {
+      throw new UsageError("--component must be frontend or backend");
+    }
+    const component = args.component as Component;
+    const id = await createDeployment(deps.github, repository, { ...args, component, logUrl: runUrl(deps.env) });
     setOutput(deps.env, "id", String(id));
     console.log(`deployment ${id}`);
   } else if (command === "finish") {
@@ -71,5 +91,11 @@ export async function main(argv: string[], deps: Deps): Promise<number> {
 }
 
 if (import.meta.main) {
-  await runDeployScript(main);
+  const deps: Deps = { github: githubApi(process.env.GITHUB_TOKEN, process.env.GITHUB_API_URL), env: process.env };
+  try {
+    process.exitCode = await withUsageErrors(() => main(process.argv.slice(2), deps));
+  } catch (exc) {
+    process.stderr.write(`ERROR: ${describeError(exc)}\n`);
+    process.exitCode = 1;
+  }
 }

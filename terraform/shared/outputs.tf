@@ -133,7 +133,7 @@ output "ecs_cluster_arn" {
 }
 
 # ============================================
-# Shared ALB Access Logs / Backend 배포 Role Outputs
+# Shared ALB Access Logs / Backend 이미지 Role Outputs
 # ============================================
 output "alb_access_logs_bucket_name" {
   description = "Private S3 bucket for Public and Performance ALB access logs"
@@ -145,12 +145,7 @@ output "alb_access_logs_bucket_arn" {
   value       = aws_s3_bucket.alb_access_logs.arn
 }
 
-output "backend_github_actions_role_arn" {
-  description = "Role ARN used by guardbench-backend GitHub Actions via OIDC"
-  value       = aws_iam_role.backend_github_actions_deploy.arn
-}
-
-output "backend_github_actions_role_name" {
-  description = "Role name used by guardbench-backend GitHub Actions via OIDC"
-  value       = aws_iam_role.backend_github_actions_deploy.name
+output "backend_image_role_arn" {
+  description = "Role ARN used by the backend image workflow via OIDC"
+  value       = aws_iam_role.backend_image.arn
 }

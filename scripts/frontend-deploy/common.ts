@@ -5,15 +5,19 @@ import { CloudFrontClient, CreateInvalidationCommand, GetInvalidationCommand } f
 import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { SSMClient } from "@aws-sdk/client-ssm";
 import { randomUUID } from "node:crypto";
-import { appendFileSync } from "node:fs";
 import { extname } from "node:path";
 
+import { assertSha, githubApi, setOutput } from "../deploy/common.ts";
+import type { GitHubApi } from "../deploy/common.ts";
+import { COMPONENTS, DEPLOY_ENVIRONMENT } from "../deploy/deployment.ts";
 import { describeError, isObject, readJson, sleep, withUsageErrors } from "../performance/common.ts";
+
+export { assertSha, DEPLOY_ENVIRONMENT, githubApi, setOutput };
+export type { GitHubApi };
 
 export const FRONTEND_REPOSITORY = "haeinChoe/guardbench-frontend";
 export const FRONTEND_BRANCH = "dev";
-export const DEPLOY_ENVIRONMENT = "dev";
-export const DEPLOY_TASK = "deploy:frontend";
+export const DEPLOY_TASK = COMPONENTS.frontend.task;
 
 export const INDEX_KEY = "index.html";
 export const CONFIG_KEY = "config.json";
@@ -57,13 +61,6 @@ const CONTENT_TYPES: Record<string, string> = {
 
 export function contentTypeFor(path: string): string {
   return CONTENT_TYPES[extname(path).toLowerCase()] ?? "application/octet-stream";
-}
-
-export function assertSha(sha: string): string {
-  if (!/^[0-9a-f]{40}$/.test(sha)) {
-    throw new Error(`sha must be 40 lowercase hexadecimal characters, got '${sha}'`);
-  }
-  return sha;
 }
 
 // --- build manifest (artifact bucket) -------------------------------------------------
@@ -182,33 +179,6 @@ export async function invalidateEntryFiles(
   }
 }
 
-// --- GitHub ---------------------------------------------------------------------------
-
-export interface GitHubApi {
-  request(method: "GET" | "POST", path: string, body?: unknown): Promise<any>;
-}
-
-export function githubApi(token: string | undefined, baseUrl = "https://api.github.com"): GitHubApi {
-  return {
-    async request(method, path, body) {
-      const response = await fetch(`${baseUrl}${path}`, {
-        method,
-        headers: {
-          accept: "application/vnd.github+json",
-          "x-github-api-version": "2022-11-28",
-          ...(token ? { authorization: `Bearer ${token}` } : {}),
-        },
-        body: body === undefined ? undefined : JSON.stringify(body),
-        signal: AbortSignal.timeout(30_000),
-      });
-      if (!response.ok) {
-        throw new Error(`GitHub ${method} ${path} returned ${response.status}: ${(await response.text()).slice(0, 500)}`);
-      }
-      return response.json();
-    },
-  };
-}
-
 // --- command line ---------------------------------------------------------------------
 
 export interface Targets {
@@ -248,12 +218,5 @@ export async function runDeployScript(main: (argv: string[], deps: Deps) => Prom
     deps.s3.destroy();
     deps.cloudfront.destroy();
     deps.ssm.destroy();
-  }
-}
-
-/** Set a step output when running in GitHub Actions. */
-export function setOutput(env: Record<string, string | undefined>, name: string, value: string): void {
-  if (env.GITHUB_OUTPUT) {
-    appendFileSync(env.GITHUB_OUTPUT, `${name}=${value}\n`);
   }
 }

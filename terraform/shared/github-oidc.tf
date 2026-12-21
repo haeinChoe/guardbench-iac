@@ -1,6 +1,13 @@
-data "aws_iam_policy_document" "backend_github_actions_assume_role" {
+locals {
+  backend_image_repository_parts = split("/", var.backend_image_github_repository)
+  # The repository issues immutable subjects: owner and repository names carry
+  # their numeric IDs.
+  backend_image_oidc_subject = "repo:${local.backend_image_repository_parts[0]}@${var.backend_image_github_owner_id}/${local.backend_image_repository_parts[1]}@${var.backend_image_github_repository_id}:environment:dev"
+}
+
+data "aws_iam_policy_document" "backend_image_assume_role" {
   statement {
-    sid     = "GitHubActionsDevEnvironment"
+    sid     = "GitHubActionsBackendImage"
     effect  = "Allow"
     actions = ["sts:AssumeRoleWithWebIdentity"]
 
@@ -15,28 +22,71 @@ data "aws_iam_policy_document" "backend_github_actions_assume_role" {
       values   = ["sts.amazonaws.com"]
     }
 
+    # Environment subjects do not contain a branch. The job_workflow_ref
+    # condition below restricts which branches of the workflow may build.
     condition {
       test     = "StringEquals"
       variable = "token.actions.githubusercontent.com:sub"
-      # Environment subjects do not contain a branch. Restrict the GitHub
-      # dev environment's deployment branches/tags in repository settings.
+      values   = [local.backend_image_oidc_subject]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "token.actions.githubusercontent.com:repository_id"
+      values   = [var.backend_image_github_repository_id]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "token.actions.githubusercontent.com:job_workflow_ref"
       values = [
-        "repo:GuardBench@316853045/guardbench-backend@1333885107:environment:dev",
+        for ref in var.backend_image_allowed_refs :
+        "${var.backend_image_github_repository}/${var.backend_image_workflow_path}@${ref}"
       ]
     }
   }
 }
 
-# Inline permission policy lives in terraform/dev so dev ECS services and roles
-# stay inside the dev root.
-resource "aws_iam_role" "backend_github_actions_deploy" {
-  name               = "${var.project}-${var.environment}-backend-github-deploy"
-  description        = "Deploy GuardBench dev backend from GitHub Actions via OIDC"
-  assume_role_policy = data.aws_iam_policy_document.backend_github_actions_assume_role.json
+resource "aws_iam_role" "backend_image" {
+  name               = "${var.project}-${var.environment}-backend-image"
+  description        = "Build and push GuardBench backend images from the guardbench-iac workflow via GitHub OIDC"
+  assume_role_policy = data.aws_iam_policy_document.backend_image_assume_role.json
 
   max_session_duration = 3600
 
   tags = {
-    Name = "${var.project}-${var.environment}-backend-github-deploy"
+    Name = "${var.project}-${var.environment}-backend-image"
   }
+}
+
+# The image role only reads and writes the backend app repository. It has no
+# ECS, SSM, or IAM permissions and no access to the demo_ai repository.
+data "aws_iam_policy_document" "backend_image" {
+  # GetAuthorizationToken does not support resource-level permissions.
+  statement {
+    sid       = "EcrAuthorization"
+    actions   = ["ecr:GetAuthorizationToken"]
+    resources = ["*"]
+  }
+
+  statement {
+    sid = "ReadWriteBackendImage"
+    actions = [
+      "ecr:BatchCheckLayerAvailability",
+      "ecr:BatchGetImage",
+      "ecr:CompleteLayerUpload",
+      "ecr:DescribeImages",
+      "ecr:GetDownloadUrlForLayer",
+      "ecr:InitiateLayerUpload",
+      "ecr:PutImage",
+      "ecr:UploadLayerPart",
+    ]
+    resources = [aws_ecr_repository.app.arn]
+  }
+}
+
+resource "aws_iam_role_policy" "backend_image" {
+  name   = "${var.project}-${var.environment}-backend-image"
+  role   = aws_iam_role.backend_image.name
+  policy = data.aws_iam_policy_document.backend_image.json
 }
