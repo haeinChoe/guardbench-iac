@@ -65,12 +65,39 @@ gh workflow run build-backend-image.yml -R haeinChoe/guardbench-iac --ref dev -f
 node scripts/backend-deploy/task-definitions.ts --sha <40자> --parameter-prefix /guardbench/dev/backend --output deploy-input.json
 ```
 
+## 배포와 되돌리기
+
+[`scripts/backend-deploy/deploy.ts`](../scripts/backend-deploy/deploy.ts)에 명령이 둘 있습니다. workflow는 다음 Issue에서 연결합니다.
+
+```bash
+node scripts/backend-deploy/deploy.ts deploy --input deploy-input.json --state state.json --output result.json
+node scripts/backend-deploy/deploy.ts restore --state state.json --output restore.json
+```
+
+- `deploy`는 task definition 두 개를 등록하고 배포 전 상태를 파일에 쓴 뒤, Worker → API 순서로 배포합니다. 서비스당 15분까지 기다립니다.
+- 이번에 등록한 revision으로 배포가 끝났을 때만 성공입니다. ECS가 이전 revision으로 복구한 서비스도 안정 상태로 보이기 때문에 revision을 비교합니다.
+- 실패하면 멈춘 task의 이유를 최대 5개까지 로그와 결과 파일에 남깁니다.
+- `restore`는 `deploy`가 바꾸기 시작한 서비스를 배포 전 revision과 개수로 되돌립니다. 첫 배포는 배포 전 개수가 0이므로 0개가 됩니다. 실행 중이던 Worker는 자동 확장이 정한 개수를 유지합니다. 서비스당 10분까지 기다립니다.
+- 되돌리기에 성공해도 배포 결과는 실패로 남습니다.
+
+| 실패한 곳 | `deploy`가 남긴 상태 | `restore`가 하는 일 |
+| --- | --- | --- |
+| 서비스 확인, task definition 등록 | 서비스를 바꾸지 않음 | 없음 |
+| Worker | API를 배포하지 않음 | Worker를 되돌림 |
+| API | Worker는 새 revision | API, Worker 순서로 되돌림 |
+| 실행 중 취소 | 시작한 서비스만 바뀜 | 시작한 서비스만 되돌림 |
+
+**주의:** 서비스를 0개로 내린 뒤 work-items 큐에 메시지가 남아 있으면 자동 확장이 Worker를 다시 올릴 수 있습니다. [`dev-worker-autoscaling.tf`](../terraform/dev/dev-worker-autoscaling.tf)의 확장 경보는 큐 `gb-workitems`의 보이는 메시지가 64개 이상이거나 가장 오래된 메시지가 20초 이상이면 Worker를 한 개 늘립니다. Worker 범위는 `dev_worker_min_capacity`(기본 2)부터 `dev_worker_max_capacity`(기본 4)입니다. 되돌린 뒤 0개를 유지해야 하면 큐를 비웠는지 확인하세요.
+
 ## 검증
 
 ```bash
 npm ci
 npm run typecheck
 npm test
+npm run test:floci:backend   # Docker 필요. 기본 npm test에서는 실행하지 않습니다
 ```
+
+Floci의 ECS는 서비스 배포와 되돌리기, 멈춘 task 조회까지만 흉내 냅니다. circuit breaker와 `rolloutState` `FAILED`, 컨테이너 헬스체크는 흉내 내지 않아서 Worker와 API 실패는 가짜 ECS 시험(`tests/backend-deploy/deploy.test.ts`)으로 확인합니다.
 
 AWS IAM 권한, OIDC 신뢰 조건, 실제 ECR 업로드는 `terraform/shared` apply 뒤 첫 실행에서 확인합니다.
