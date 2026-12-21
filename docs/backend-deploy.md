@@ -45,6 +45,26 @@ gh workflow run build-backend-image.yml -R haeinChoe/guardbench-iac --ref dev -f
 
 이미지가 ECR에 이미 있으면 로그인, checkout, 빌드, 푸시 단계를 모두 건너뛰고 기존 digest를 반환합니다.
 
+## 실행 설정
+
+배포할 때마다 API와 Worker의 task definition을 새로 조립합니다([ADR 0004](decisions/0004-backend-deploy.md)). 조립 코드는 [`scripts/backend-deploy/task-definitions.ts`](../scripts/backend-deploy/task-definitions.ts)이고, 등록과 서비스 배포는 이후 workflow가 맡습니다.
+
+| 바꿀 것 | 고칠 곳 |
+| --- | --- |
+| CPU, 메모리, API 개수, Worker 동시성 | [`deploy/backend/dev.json`](../deploy/backend/dev.json) |
+| 환경변수 이름, 값의 출처 | [`deploy/backend/environment.json`](../deploy/backend/environment.json) (성능 실험도 같은 파일을 읽습니다) |
+| DB 주소, 큐 URL, role ARN, 로그 그룹 | `terraform/dev/backend-deploy.tf`의 SSM Parameter |
+| Worker 처음 개수 | Terraform 변수 `dev_worker_min_capacity` (SSM `worker-min-capacity`) |
+| 이미지 | 입력 sha |
+
+- `WORKER_ENABLED`는 역할로 정해집니다(API `false`, Worker `true`). 다르면 멈춥니다.
+- 값이 하나라도 빠지거나 비어 있으면 빠진 이름을 모두 알리고 결과 파일을 만들지 않습니다.
+- Worker 헬스체크와 `THC_*` 변수는 조립 코드가 넣습니다.
+
+```bash
+node scripts/backend-deploy/task-definitions.ts --sha <40자> --parameter-prefix /guardbench/dev/backend --output deploy-input.json
+```
+
 ## 검증
 
 ```bash
