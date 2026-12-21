@@ -1,6 +1,7 @@
 // Deploy the assembled Backend task definitions to ECS: Worker first, then API (ADR 0004).
 //
 //   deploy  --input <assembled file> --state <file> --output <file>
+//   restore --state <file> --output <file>
 //
 // Before the first change, the state file records what each service ran before and which
 // services this run has started to change. A later `restore` (same file) puts them back.
@@ -14,6 +15,7 @@ import {
   UpdateServiceCommand,
 } from "@aws-sdk/client-ecs";
 import type { Service } from "@aws-sdk/client-ecs";
+import { existsSync } from "node:fs";
 
 import {
   describeError,
@@ -244,10 +246,84 @@ export async function deploy(argv: string[], deps: Deps): Promise<number> {
   return succeeded ? 0 : 1;
 }
 
+/** Settled again at the revision it ran before, or empty when it was brought down to zero. */
+export function judgeRestore(before: DeployState["before"][Role], service: Service): Verdict {
+  const running = service.runningCount ?? 0;
+  const desired = service.desiredCount ?? 0;
+  if (before.desiredCount === 0) {
+    const pending = service.pendingCount ?? 0;
+    return running === 0 && pending === 0
+      ? { state: "done" }
+      : { state: "waiting", message: `running ${running}, pending ${pending}` };
+  }
+  const failed = service.deployments?.find(
+    (deployment) => deployment.taskDefinition === before.taskDefinition && deployment.rolloutState === "FAILED",
+  );
+  if (failed) {
+    return { state: "failed", message: `the restoring deployment failed: ${failed.rolloutStateReason ?? "no reason given"}` };
+  }
+  const primary = primaryDeployment(service);
+  if (primary?.taskDefinition === before.taskDefinition && primary.rolloutState === "COMPLETED" && running === desired) {
+    return { state: "done" };
+  }
+  return { state: "waiting", message: `primary ${primary?.taskDefinition ?? "missing"}, running ${running} of ${desired}` };
+}
+
+/**
+ * Put the services this deploy started back, last started first. A service ECS already recovered
+ * gets the same request, which starts no new deployment. One failure does not stop the others.
+ */
+export async function restore(argv: string[], deps: Deps): Promise<number> {
+  const args = parseCli(argv, { state: requiredString, output: requiredString });
+  const d = withDefaults(deps);
+  // deploy writes the state before its first change; without it nothing was touched.
+  const state = existsSync(args.state) ? (readJson(args.state) as unknown as DeployState) : null;
+  if (state === null || state.started.length === 0) {
+    writeJson(args.output, { result: "unchanged", services: {} });
+    d.log("nothing was changed; there is nothing to restore");
+    return 0;
+  }
+
+  const services: Partial<Record<Role, ServiceResult>> = {};
+  for (const role of [...state.started].reverse()) {
+    const before = state.before[role];
+    // Zero stays zero, the API gets its old count back, and a Worker that was running keeps the
+    // count auto scaling chose.
+    const count = before.desiredCount === 0 || role === "api" ? before.desiredCount : undefined;
+    try {
+      d.log(`restoring ${state.services[role]} to ${before.taskDefinition}`);
+      await d.ecs.send(
+        new UpdateServiceCommand({
+          cluster: state.cluster,
+          service: state.services[role],
+          taskDefinition: before.taskDefinition,
+          ...(count === undefined ? {} : { desiredCount: count }),
+        }),
+      );
+      const verdict = await waitFor(d, state.cluster, state.services[role], RESTORE_TIMEOUT_SECONDS, (service) =>
+        judgeRestore(before, service),
+      );
+      services[role] =
+        verdict.state === "done"
+          ? { result: "succeeded", revision: before.taskDefinition }
+          : { result: "failed", revision: before.taskDefinition, message: verdict.message };
+    } catch (exc) {
+      services[role] = { result: "failed", revision: before.taskDefinition, message: describeError(exc) };
+    }
+    d.log(`${state.services[role]}: ${services[role]?.result}${services[role]?.message ? ` (${services[role]?.message})` : ""}`);
+  }
+  const ok = Object.values(services).every((service) => service.result === "succeeded");
+  writeJson(args.output, { result: ok ? "restored" : "failed", services });
+  return ok ? 0 : 1;
+}
+
 export async function main(argv: string[], deps: Deps): Promise<number> {
   const [command, ...rest] = argv;
   if (command === "deploy") {
     return deploy(rest, deps);
+  }
+  if (command === "restore") {
+    return restore(rest, deps);
   }
   throw new UsageError(`unknown command '${command ?? ""}'; use deploy or restore`);
 }
