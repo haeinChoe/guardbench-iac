@@ -56,7 +56,12 @@ GitHub Deployment는 5번이 성공했을 때만 `success`이고, 되돌리기�
 
 ## DB 초기화가 필요할 때
 
-DB 구조가 호환되지 않게 바뀌었거나 더 낮은 마이그레이션 버전으로 돌아가야 하면 4번에서 멈춥니다. workflow는 DB를 초기화하지 않습니다. 사람이 결정하고 실행하며, 보존할 데이터가 없는 dev에서만 씁니다([ADR 0004](decisions/0004-backend-deploy.md)).
+다음 두 경우에 필요합니다.
+
+- 더 낮은 마이그레이션 버전으로 돌아갈 때. 4번에서 멈춥니다.
+- DB 구조나 큐 메시지 형식이 이전 버전과 호환되지 않게 바뀔 때. **workflow는 이 경우를 알아내지 못하므로** Backend PR 리뷰에서 판단합니다.
+
+workflow는 DB를 초기화하지 않습니다. 사람이 결정하고 실행하며, 보존할 데이터가 없는 dev에서만 씁니다([ADR 0004](decisions/0004-backend-deploy.md)).
 
 **실제 AWS에서 확인하지 않은 절차입니다.**
 
@@ -66,7 +71,7 @@ DB 구조가 호환되지 않게 바뀌었거나 더 낮은 마이그레이션 �
    aws ecs update-service --cluster <cluster> --service <service> --desired-count 0
    ```
 
-2. 자동 확장이 Worker를 다시 올리지 않는지 확인합니다. [`dev-worker-autoscaling.tf`](../terraform/dev/dev-worker-autoscaling.tf)의 확장 경보는 큐 `gb-workitems`의 보이는 메시지가 64개 이상이거나 가장 오래된 메시지가 20초 이상이면 Worker를 하나 늘립니다. Worker 최소 개수(`dev_worker_min_capacity`, 기본 2)가 0개를 다시 올리는지는 확인하지 않았습니다.
+2. 자동 확장이 Worker를 다시 올리지 않는지 확인합니다. [`dev-worker-autoscaling.tf`](../terraform/dev/dev-worker-autoscaling.tf)의 확장 경보는 큐 `gb-workitems`의 보이는 메시지가 64개 이상이거나 가장 오래된 메시지가 20초 이상이면 Worker를 하나 늘립니다. AWS 문서에 따르면 최소 개수(`dev_worker_min_capacity`) 설정만으로는 0개를 다시 올리지 않습니다.
 3. DB와 큐를 비웁니다.
 4. 원하는 `sha`로 workflow를 실행합니다. 서비스가 모두 0개라 마이그레이션 비교를 건너뛰고, 첫 배포처럼 Worker는 최소 개수, API는 설정한 개수로 올라옵니다.
 
