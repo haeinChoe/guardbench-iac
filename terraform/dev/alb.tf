@@ -33,6 +33,11 @@ resource "aws_lb_target_group" "api" {
   vpc_id      = data.terraform_remote_state.shared.outputs.vpc_id
   target_type = "ip"
 
+  # API requests only write to the database and the outbox or read; calls to the
+  # customer app and SageMaker run in the Worker. With the default of 300 seconds,
+  # replacing an API that failed its health check took about 6 minutes per attempt.
+  deregistration_delay = 30
+
   health_check {
     enabled             = true
     path                = "/health"

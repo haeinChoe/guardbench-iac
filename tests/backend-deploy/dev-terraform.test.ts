@@ -170,6 +170,12 @@ describe("dev backend terraform contract", () => {
     assert.match(lifecycleBlock, /ignore_changes\s*=\s*\[\s*min_capacity\s*\]/);
   });
 
+  it("waits 30 seconds for in-flight API requests when a target leaves the load balancer", () => {
+    const albTf = readFileSync(resolve(DEV_DIR, "alb.tf"), "utf-8");
+    const targetGroup = extractBlock(albTf, /resource\s+"aws_lb_target_group"\s+"api"\s*\{/);
+    assert.match(targetGroup, /^\s*deregistration_delay\s*=\s*30\s*$/m);
+  });
+
   it("leaves no app environment variables, prompts, or removed variables in terraform/dev", () => {
     const devFiles = readdirSync(DEV_DIR).filter(
       (name) => name.endsWith(".tf") || name.endsWith(".tfvars.example"),
