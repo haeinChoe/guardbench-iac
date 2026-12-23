@@ -96,6 +96,7 @@ terraform apply tfplan
 ### `dev`
 
 - `guardbench-dev-app` API Service와 `guardbench-dev-worker` Worker Service를 `desired_count = 0`으로 만들고, 이후 `task_definition`과 `desired_count` 변경은 무시합니다(`lifecycle { ignore_changes = [task_definition, desired_count] }`). Worker는 Application Auto Scaling(최대 4개) 대상으로 연결합니다. 최소 개수는 0으로 등록하고 이후 바꾸지 않습니다(`ignore_changes = [min_capacity]`). 높은 최소 개수로 등록하면 이미지가 없는 Worker가 바로 올라오기 때문입니다. 배포가 Worker를 올린 직후 SSM `worker-min-capacity`(`dev_worker_min_capacity`, 기본 2)로 최소 개수를 맞춥니다.
+- API target group은 빠지는 task의 진행 중 요청을 30초까지 기다립니다(`deregistration_delay = 30`, 기본값 300초). API 요청은 DB 저장과 조회만 하고 외부 호출은 Worker가 하므로 충분합니다. 기본값에서는 헬스체크에 실패한 API를 교체하는 데 한 번에 약 6분이 걸려 실패 판정이 늦었습니다.
 - 두 Task Definition은 서비스 생성에 필요한 최소 내용(256 CPU, 512 MiB 메모리, `:bootstrap` 이미지, API 포트)만 두며 앱 환경변수·secret·프롬프트는 넣지 않습니다.
 - 배포에 필요한 자원 값은 SSM Parameter(String)로 기록합니다([ADR 0004](../docs/decisions/0004-backend-deploy.md)). 실제 실행 설정 조립과 배포는 `Deploy Backend` workflow가 이 값을 읽어 수행합니다.
   - `/<project>/<environment>/backend/environment/*`: `container_port`, `aws_region`, `classifier_endpoint_name`, `datasource_url`, `queue_url_resolve`, `queue_url_work_items`, `queue_url_run_finalize`, `database_secret_arn`
