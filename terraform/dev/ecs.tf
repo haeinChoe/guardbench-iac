@@ -57,10 +57,11 @@ resource "aws_iam_role_policy" "ecs_exec_secrets" {
   })
 }
 
-resource "aws_iam_role" "app_task" {
-  name = "${var.project}-${var.environment}-app-task-role"
-
-  assume_role_policy = jsonencode({
+# API and Worker run the same image but call different AWS APIs, so each service gets its own task role.
+# Both publish the transactional outbox, which sends any pending row, so both may send to every source queue.
+# Only the Worker polls the queues and calls the classifier endpoint.
+locals {
+  backend_task_assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
       Action    = "sts:AssumeRole"
@@ -68,41 +69,70 @@ resource "aws_iam_role" "app_task" {
       Principal = { Service = "ecs-tasks.amazonaws.com" }
     }]
   })
+
+  source_queue_arns = [for queue in values(aws_sqs_queue.source) : queue.arn]
+
+  backend_task_shared_statements = [
+    {
+      Sid      = "SendToSourceQueues"
+      Effect   = "Allow"
+      Action   = ["sqs:SendMessage"]
+      Resource = local.source_queue_arns
+    },
+    {
+      Sid    = "EcsExec"
+      Effect = "Allow"
+      Action = [
+        "ssmmessages:CreateControlChannel",
+        "ssmmessages:CreateDataChannel",
+        "ssmmessages:OpenControlChannel",
+        "ssmmessages:OpenDataChannel",
+      ]
+      Resource = "*"
+    },
+  ]
 }
 
-resource "aws_iam_role_policy" "app_task" {
-  name = "${var.project}-${var.environment}-app-task-policy"
-  role = aws_iam_role.app_task.id
+resource "aws_iam_role" "api_task" {
+  name               = "${var.project}-${var.environment}-api-task-role"
+  assume_role_policy = local.backend_task_assume_role_policy
+}
+
+resource "aws_iam_role_policy" "api_task" {
+  name = "${var.project}-${var.environment}-api-task-policy"
+  role = aws_iam_role.api_task.id
+
+  policy = jsonencode({
+    Version   = "2012-10-17"
+    Statement = local.backend_task_shared_statements
+  })
+}
+
+resource "aws_iam_role" "worker_task" {
+  name               = "${var.project}-${var.environment}-worker-task-role"
+  assume_role_policy = local.backend_task_assume_role_policy
+}
+
+resource "aws_iam_role_policy" "worker_task" {
+  name = "${var.project}-${var.environment}-worker-task-policy"
+  role = aws_iam_role.worker_task.id
 
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
+    Statement = concat(local.backend_task_shared_statements, [
+      {
+        Sid      = "ReceiveFromSourceQueues"
+        Effect   = "Allow"
+        Action   = ["sqs:ReceiveMessage", "sqs:DeleteMessage"]
+        Resource = local.source_queue_arns
+      },
       {
         Sid      = "InvokeClassifierEndpointOnly"
         Effect   = "Allow"
         Action   = ["sagemaker:InvokeEndpoint"]
         Resource = local.sagemaker_classifier_endpoint_arn
       },
-      {
-        Effect = "Allow"
-        Action = [
-          "sqs:SendMessage",
-          "sqs:ReceiveMessage",
-          "sqs:DeleteMessage",
-        ]
-        Resource = [for queue in values(aws_sqs_queue.source) : queue.arn]
-      },
-      {
-        Effect = "Allow"
-        Action = [
-          "ssmmessages:CreateControlChannel",
-          "ssmmessages:CreateDataChannel",
-          "ssmmessages:OpenControlChannel",
-          "ssmmessages:OpenDataChannel",
-        ]
-        Resource = "*"
-      },
-    ]
+    ])
   })
 }
 
@@ -119,7 +149,7 @@ resource "aws_ecs_task_definition" "app" {
   }
 
   execution_role_arn = aws_iam_role.ecs_task_execution.arn
-  task_role_arn      = aws_iam_role.app_task.arn
+  task_role_arn      = aws_iam_role.api_task.arn
 
   container_definitions = jsonencode([local.backend_api_bootstrap_container])
 }
@@ -137,7 +167,7 @@ resource "aws_ecs_task_definition" "worker" {
   }
 
   execution_role_arn = aws_iam_role.ecs_task_execution.arn
-  task_role_arn      = aws_iam_role.app_task.arn
+  task_role_arn      = aws_iam_role.worker_task.arn
 
   container_definitions = jsonencode([local.backend_worker_bootstrap_container])
 

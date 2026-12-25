@@ -22,16 +22,17 @@ resource "aws_ssm_parameter" "backend_deploy_environment" {
 
 resource "aws_ssm_parameter" "backend_deploy_target" {
   for_each = {
-    "cluster-name"        = data.terraform_remote_state.shared.outputs.ecs_cluster_name
-    "api-service-name"    = aws_ecs_service.app.name
-    "worker-service-name" = aws_ecs_service.worker.name
-    "api-task-family"     = aws_ecs_task_definition.app.family
-    "worker-task-family"  = aws_ecs_task_definition.worker.family
-    "execution-role-arn"  = aws_iam_role.ecs_task_execution.arn
-    "task-role-arn"       = aws_iam_role.app_task.arn
-    "log-group-name"      = aws_cloudwatch_log_group.app.name
-    "ecr-repository-url"  = data.terraform_remote_state.shared.outputs.ecr_repository_url
-    "worker-min-capacity" = tostring(var.dev_worker_min_capacity)
+    "cluster-name"         = data.terraform_remote_state.shared.outputs.ecs_cluster_name
+    "api-service-name"     = aws_ecs_service.app.name
+    "worker-service-name"  = aws_ecs_service.worker.name
+    "api-task-family"      = aws_ecs_task_definition.app.family
+    "worker-task-family"   = aws_ecs_task_definition.worker.family
+    "execution-role-arn"   = aws_iam_role.ecs_task_execution.arn
+    "api-task-role-arn"    = aws_iam_role.api_task.arn
+    "worker-task-role-arn" = aws_iam_role.worker_task.arn
+    "log-group-name"       = aws_cloudwatch_log_group.app.name
+    "ecr-repository-url"   = data.terraform_remote_state.shared.outputs.ecr_repository_url
+    "worker-min-capacity"  = tostring(var.dev_worker_min_capacity)
   }
 
   name  = "${local.backend_parameter_prefix}/target/${each.key}"

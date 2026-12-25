@@ -181,7 +181,7 @@ data "aws_iam_policy_document" "backend_deploy" {
   statement {
     sid       = "PassEcsTaskRoles"
     actions   = ["iam:PassRole"]
-    resources = [aws_iam_role.ecs_task_execution.arn, aws_iam_role.app_task.arn]
+    resources = [aws_iam_role.ecs_task_execution.arn, aws_iam_role.api_task.arn, aws_iam_role.worker_task.arn]
 
     condition {
       test     = "StringEquals"
