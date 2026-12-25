@@ -106,14 +106,15 @@ describe("dev backend terraform contract", () => {
       [
         "api-service-name",
         "api-task-family",
+        "api-task-role-arn",
         "cluster-name",
         "ecr-repository-url",
         "execution-role-arn",
         "log-group-name",
-        "task-role-arn",
         "worker-min-capacity",
         "worker-service-name",
         "worker-task-family",
+        "worker-task-role-arn",
       ],
     );
     assert.match(targetResource, /name\s*=\s*"\$\{local\.backend_parameter_prefix\}\/target\/\$\{each\.key\}"/);
@@ -174,6 +175,30 @@ describe("dev backend terraform contract", () => {
     const albTf = readFileSync(resolve(DEV_DIR, "alb.tf"), "utf-8");
     const targetGroup = extractBlock(albTf, /resource\s+"aws_lb_target_group"\s+"api"\s*\{/);
     assert.match(targetGroup, /^\s*deregistration_delay\s*=\s*30\s*$/m);
+  });
+
+  it("gives the API and the Worker their own task role, with queue polling and the classifier only on the Worker", () => {
+    const apiDefinition = extractBlock(ecsTf, /resource\s+"aws_ecs_task_definition"\s+"app"\s*\{/);
+    const workerDefinition = extractBlock(ecsTf, /resource\s+"aws_ecs_task_definition"\s+"worker"\s*\{/);
+    assert.match(apiDefinition, /task_role_arn\s*=\s*aws_iam_role\.api_task\.arn/);
+    assert.match(workerDefinition, /task_role_arn\s*=\s*aws_iam_role\.worker_task\.arn/);
+
+    const sharedStart = ecsTf.search(/backend_task_shared_statements\s*=\s*\[/);
+    const sharedEnd = ecsTf.search(/resource\s+"aws_iam_role"\s+"api_task"/);
+    assert.ok(sharedStart !== -1 && sharedEnd > sharedStart, "shared statements must precede the API task role");
+    const shared = ecsTf.slice(sharedStart, sharedEnd);
+    const apiPolicy = extractBlock(ecsTf, /resource\s+"aws_iam_role_policy"\s+"api_task"\s*\{/);
+    const workerPolicy = extractBlock(ecsTf, /resource\s+"aws_iam_role_policy"\s+"worker_task"\s*\{/);
+
+    assert.match(shared, /"sqs:SendMessage"/);
+    for (const workerOnly of ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sagemaker:InvokeEndpoint"]) {
+      assert.ok(!shared.includes(workerOnly), `shared statements must not grant ${workerOnly}`);
+      assert.ok(!apiPolicy.includes(workerOnly), `API task policy must not grant ${workerOnly}`);
+      assert.ok(workerPolicy.includes(workerOnly), `Worker task policy must grant ${workerOnly}`);
+    }
+    assert.match(apiPolicy, /Statement\s*=\s*local\.backend_task_shared_statements\s*$/m);
+    assert.match(workerPolicy, /concat\(local\.backend_task_shared_statements,/);
+    assert.ok(!/aws_iam_role\.app_task/.test(ecsTf));
   });
 
   it("leaves no app environment variables, prompts, or removed variables in terraform/dev", () => {

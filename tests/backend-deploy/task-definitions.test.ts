@@ -41,7 +41,8 @@ const TARGET = {
   "api-task-family": "guardbench-dev-app",
   "worker-task-family": "guardbench-dev-worker",
   "execution-role-arn": "arn:aws:iam::111111111111:role/exec",
-  "task-role-arn": "arn:aws:iam::111111111111:role/task",
+  "api-task-role-arn": "arn:aws:iam::111111111111:role/api-task",
+  "worker-task-role-arn": "arn:aws:iam::111111111111:role/worker-task",
   "log-group-name": "/ecs/guardbench-dev/app",
   "ecr-repository-url": "111111111111.dkr.ecr.ap-northeast-2.amazonaws.com/guardbench-dev",
   "worker-min-capacity": "2",
@@ -88,7 +89,7 @@ function expected(role: "api" | "worker") {
     memory: "1024",
     runtimePlatform: { cpuArchitecture: "X86_64", operatingSystemFamily: "LINUX" },
     executionRoleArn: "arn:aws:iam::111111111111:role/exec",
-    taskRoleArn: "arn:aws:iam::111111111111:role/task",
+    taskRoleArn: worker ? "arn:aws:iam::111111111111:role/worker-task" : "arn:aws:iam::111111111111:role/api-task",
     containerDefinitions: [
       {
         name: "app",
@@ -134,10 +135,10 @@ describe("task definition assembly", () => {
       () =>
         build({
           environment: { aws_region: undefined, queue_url_resolve: undefined, datasource_url: "   " },
-          target: { "log-group-name": undefined, "task-role-arn": "" },
+          target: { "log-group-name": undefined, "worker-task-role-arn": "" },
         }),
       (error: Error) =>
-        ["environment/aws_region", "environment/queue_url_resolve", "environment/datasource_url", "target/log-group-name", "target/task-role-arn"].every(
+        ["environment/aws_region", "environment/queue_url_resolve", "environment/datasource_url", "target/log-group-name", "target/worker-task-role-arn"].every(
           (name) => error.message.includes(name),
         ) && !error.message.includes("cluster-name"),
     );
@@ -223,7 +224,7 @@ describe("task definition CLI", () => {
     assert.equal(await main(args(output), { ssm: ssm.client }), 0);
 
     assert.ok(ssm.paths.every((path) => path.startsWith(`${PREFIX}/environment`) || path.startsWith(`${PREFIX}/target`)));
-    assert.equal(ssm.paths.length, 3 + 4); // 8 environment values and 10 target values, 3 per page
+    assert.equal(ssm.paths.length, 3 + 4); // 8 environment values and 11 target values, 3 per page
 
     const result = JSON.parse(readFileSync(output, "utf-8"));
     assert.deepEqual(result.desiredCounts, { api: devConfig.api.desiredCount, worker: 2 });
@@ -234,7 +235,8 @@ describe("task definition CLI", () => {
       apiTaskFamily: "guardbench-dev-app",
       workerTaskFamily: "guardbench-dev-worker",
       executionRoleArn: "arn:aws:iam::111111111111:role/exec",
-      taskRoleArn: "arn:aws:iam::111111111111:role/task",
+      apiTaskRoleArn: "arn:aws:iam::111111111111:role/api-task",
+      workerTaskRoleArn: "arn:aws:iam::111111111111:role/worker-task",
       logGroupName: "/ecs/guardbench-dev/app",
       ecrRepositoryUrl: "111111111111.dkr.ecr.ap-northeast-2.amazonaws.com/guardbench-dev",
     });
