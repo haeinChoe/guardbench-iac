@@ -48,7 +48,8 @@ export const TARGET_NAMES = [
   "api-task-family",
   "worker-task-family",
   "execution-role-arn",
-  "task-role-arn",
+  "api-task-role-arn",
+  "worker-task-role-arn",
   "log-group-name",
   "ecr-repository-url",
   "worker-min-capacity",
@@ -176,7 +177,7 @@ export function buildTaskDefinitions({ config, map, environment, target, sha }: 
     memory: String(config[role].memory),
     runtimePlatform: { cpuArchitecture: "X86_64", operatingSystemFamily: "LINUX" },
     executionRoleArn: targets["execution-role-arn"],
-    taskRoleArn: targets["task-role-arn"],
+    taskRoleArn: targets[`${role}-task-role-arn`],
     containerDefinitions: [
       {
         name: "app",

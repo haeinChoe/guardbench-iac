@@ -239,10 +239,10 @@ describe("Backend deploy role permissions", () => {
     assert.deepEqual(byAction("ecr:DescribeImages")[0].resources, ["data.terraform_remote_state.shared.outputs.ecr_repository_arn"]);
   });
 
-  it("limits PassRole to the two task roles and ecs-tasks.amazonaws.com", () => {
+  it("limits PassRole to the execution role, the two task roles and ecs-tasks.amazonaws.com", () => {
     const pass = byAction("iam:PassRole");
     assert.equal(pass.length, 1);
-    assert.deepEqual(pass[0].resources, ["aws_iam_role.ecs_task_execution.arn", "aws_iam_role.app_task.arn"]);
+    assert.deepEqual(pass[0].resources, ["aws_iam_role.ecs_task_execution.arn", "aws_iam_role.api_task.arn", "aws_iam_role.worker_task.arn"]);
     assert.match(pass[0].body, /variable\s*=\s*"iam:PassedToService"[^}]*values\s*=\s*\["ecs-tasks\.amazonaws\.com"\]/);
   });
 
