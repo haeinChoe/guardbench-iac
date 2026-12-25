@@ -4,7 +4,6 @@
     { "name": "SPRING_DOCKER_COMPOSE_ENABLED", "value": "false" },
     { "name": "AWS_REGION", "from": "aws_region" },
     { "name": "SAGEMAKER_CLASSIFIER_ENDPOINT_NAME", "from": "classifier_endpoint_name" },
-    { "name": "SPRING_TASK_SCHEDULING_POOL_SIZE", "value": "4" },
     { "name": "SQS_ENABLED", "value": "true" },
     { "name": "WORKER_ENABLED", "byRole": { "api": "false", "worker": "true" } },
     { "name": "GUARDBENCH_WORKER_WORK_ITEMS_CONCURRENCY", "from": "work_items_concurrency", "roles": ["worker"] },
