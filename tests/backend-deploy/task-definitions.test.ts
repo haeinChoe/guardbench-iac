@@ -65,7 +65,6 @@ const BEFORE_ROLE = [
   { name: "SPRING_DOCKER_COMPOSE_ENABLED", value: "false" },
   { name: "AWS_REGION", value: "ap-northeast-2" },
   { name: "SAGEMAKER_CLASSIFIER_ENDPOINT_NAME", value: "classifier-endpoint" },
-  { name: "SPRING_TASK_SCHEDULING_POOL_SIZE", value: "4" },
   { name: "SQS_ENABLED", value: "true" },
 ];
 const AFTER_ROLE = [
